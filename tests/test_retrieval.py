@@ -20,7 +20,7 @@ class OfflineProjection:
     async def rank(self, *args):
         raise ConnectionError("unavailable")
 
-    async def upsert(self, item):
+    async def upsert(self, item, **kwargs):
         raise ConnectionError("unavailable")
 
 

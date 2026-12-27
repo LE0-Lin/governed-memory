@@ -97,8 +97,16 @@ Allow disk space for it and run `ANALYZE fact_versions` after a bulk load.
 The [read study](../eval/RESULTS-temporal-reads.md) includes the cost of
 running the range predicates on an old schema without this index.
 
-If an older worker acknowledged a delivery concurrently with a withdrawal,
-a [missed graph deletion](../eval/TRANSACTION_BOUNDARIES.md) can look complete.
+Stop older projection workers before upgrading. They can bypass the new
+generation check. Graph initialization creates a uniqueness constraint on
+`GMProjection.uuid`. Keep one marker node per projected version, even after
+edge deletion, so delayed writes cannot resurrect withdrawn edges. Custom
+outbox adapters must accept `upsert(item, generation=...)`. When restoring
+an older SQL backup use an [empty graph](deployment.md) so newer markers
+cannot suppress restored versions.
+
+A [missed deletion or late write](../eval/TRANSACTION_BOUNDARIES.md) from
+an older worker can leave an edge even when no jobs are pending.
 Run `project --project demo --rebuild` once for the affected project, then
 drain with ordinary `project --project demo` calls. SQLite needs no new index.
 

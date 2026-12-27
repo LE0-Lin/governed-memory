@@ -1,0 +1,137 @@
+"""Interleave two outbox drains at the graph commit boundary."""
+
+import asyncio
+import os
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from threading import Barrier
+from uuid import uuid4
+
+import pytest
+
+from governed_memory.errors import Conflict
+from governed_memory.graph_adapter import GraphProjection, project_pending
+
+from .conftest import approve, propose
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+async def projection():
+    uri = os.getenv("GM_TEST_NEO4J_URI")
+    if not uri:
+        pytest.skip("requires Neo4j")
+    group = "recovery-" + uuid4().hex
+
+    class IsolatedGraph(GraphProjection):
+        async def upsert(self, item, **kwargs):
+            await super().upsert(replace(item, project=group), **kwargs)
+
+    graph = IsolatedGraph(uri, "neo4j", os.environ["GM_TEST_NEO4J_PASSWORD"])
+
+    try:
+        await graph.initialize()
+        yield graph, group
+    finally:
+        await graph.graph.driver.execute_query(
+            "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n", group=group
+        )
+        await graph.close()
+
+
+async def counts(graph, group):
+    rows, _, _ = await graph.graph.driver.execute_query(
+        "MATCH (n:Entity|GMProjection {group_id:$group}) "
+        "OPTIONAL MATCH (n)-[e:RELATES_TO]->() "
+        "RETURN count(DISTINCT n) AS nodes, count(e) AS edges",
+        group=group,
+    )
+    return rows[0]["nodes"], rows[0]["edges"]
+
+
+async def test_late_write_without_ack_after_completed_withdrawal(context, projection):
+    ledger, _, tokens = context
+    decision = approve(context, propose(context))
+    graph, group = projection
+    # A has fetched its batch. B projects the same version and then its deletion.
+    [(stale, generation)] = ledger.pending()
+    assert generation == 0
+    assert await project_pending(ledger, graph) == {"projected": 1, "failed": 0}
+    assert await counts(graph, group) == (3, 1)
+    ledger.withdraw_source(tokens["admin"], "demo", decision["source_id"])
+    assert await project_pending(ledger, graph) == {"projected": 1, "failed": 0}
+    assert await counts(graph, group) == (3, 0)
+    # A commits in Neo4j and dies before mark_projection. Restart the drain.
+    await graph.upsert(stale, generation=generation)
+    assert await project_pending(ledger, graph) == {"projected": 0, "failed": 0}
+    assert ledger.visible(tokens["agent"], "demo") == []
+    assert await counts(graph, group) == (3, 0)
+
+
+async def test_rollback_then_duplicate_delivery(context, projection, monkeypatch):
+    ledger, _, _ = context
+    approve(context, propose(context))
+    graph, group = projection
+    ops = graph.graph.driver.entity_edge_ops
+    save = ops.save
+
+    async def interrupt(*args, **kwargs):
+        await save(*args, **kwargs)
+        raise ConnectionError("stop before commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "save", interrupt)
+        assert await project_pending(ledger, graph) == {"projected": 0, "failed": 1}
+    assert await counts(graph, group) == (0, 0)
+
+    # Both retries commit but lose their acknowledgements.
+    [(item, generation)] = ledger.pending()
+    await asyncio.gather(*(graph.upsert(item, generation=generation) for _ in range(2)))
+    assert await counts(graph, group) == (3, 1)
+    assert await project_pending(ledger, graph) == {"projected": 1, "failed": 0}
+    assert not ledger.pending()
+    assert await counts(graph, group) == (3, 1)
+
+
+async def test_competing_corrections_project_only_the_winner(context, projection):
+    ledger, clock, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("requires independent PostgreSQL writers")
+    graph, group = projection
+    approve(context, propose(context))
+    [(old, generation)] = ledger.pending()
+    proposals = [propose(context, value) for value in ("DuckDB", "PostgreSQL")]
+    clock.advance()
+    start = Barrier(2)
+
+    def correct(candidate):
+        start.wait(timeout=10)
+        try:
+            return ledger.decide(
+                tokens["approver"],
+                "demo",
+                candidate["id"],
+                "approve",
+                0,
+                reason="concurrent correction",
+                expected_head=1,
+            )["id"]
+        except Conflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        winners = [key for key in pool.map(correct, proposals) if key]
+    assert len(winners) == 1
+    assert [e.candidate_id for e in ledger.visible(tokens["reader"], "demo")] == winners
+    assert await project_pending(ledger, graph) == {"projected": 2, "failed": 0}
+    await graph.upsert(old, generation=generation)
+    rows, _, _ = await graph.graph.driver.execute_query(
+        "MATCH ()-[e:RELATES_TO {group_id:$group}]->() "
+        "RETURN e.candidate_id AS candidate, e.expired_at IS NULL AS current",
+        group=group,
+    )
+    assert sorted((r["current"], r["candidate"]) for r in rows) == [
+        (False, old.candidate_id),
+        (True, winners[0]),
+    ]

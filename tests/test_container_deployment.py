@@ -78,7 +78,7 @@ class Container:
 
 async def clear_project(graph, project):
     await graph.graph.driver.execute_query(
-        "MATCH (n:Entity) WHERE n.group_id=$project DETACH DELETE n", project=project
+        "MATCH (n:Entity|GMProjection) WHERE n.group_id=$project DETACH DELETE n", project=project
     )
 
 

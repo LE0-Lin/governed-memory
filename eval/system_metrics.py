@@ -301,7 +301,8 @@ async def experiment(output, targets, wheels):
                     finally:
                         for group in (project, warm):
                             await graph.graph.driver.execute_query(
-                                "MATCH (n:Entity {group_id:$group}) DETACH DELETE n", group=group
+                                "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n",
+                                group=group,
                             )
     finally:
         await graph.close()
