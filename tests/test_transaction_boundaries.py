@@ -61,7 +61,8 @@ def test_correction_cannot_remove_its_own_evidence(context):
 
 
 @pytest.mark.integration
-def test_queued_decision_loses_its_grant_before_getting_project_lock(context):
+@pytest.mark.parametrize("writer", ["approver", "agent"])
+def test_queued_writer_loses_its_grant_before_getting_project_lock(context, writer):
     ledger, clock, tokens = context
     if ledger.engine.dialect.name != "postgresql":
         pytest.skip("requires PostgreSQL advisory locks")
@@ -78,23 +79,27 @@ def test_queued_decision_loses_its_grant_before_getting_project_lock(context):
             ledger._lock_project(holder, "demo")
             event.listen(ledger.engine, "before_cursor_execute", on_lock)
             try:
-                decision = pool.submit(
-                    ledger.decide,
-                    tokens["approver"],
-                    "demo",
-                    candidate["id"],
-                    "approve",
-                    0,
-                    reason="queued review",
-                    expected_head=0,
-                )
+                if writer == "agent":
+                    future = pool.submit(propose, context, "queued proposal")
+                else:
+                    future = pool.submit(
+                        ledger.decide,
+                        tokens["approver"],
+                        "demo",
+                        candidate["id"],
+                        "approve",
+                        0,
+                        reason="queued review",
+                        expected_head=0,
+                    )
                 assert waiting.wait(timeout=10)
-                revoke_access(ledger.engine, tokens["admin"], "demo", "approver")
+                revoke_access(ledger.engine, tokens["admin"], "demo", writer)
             finally:
                 event.remove(ledger.engine, "before_cursor_execute", on_lock)
         with pytest.raises(Denied):
-            decision.result(timeout=10)
+            future.result(timeout=10)
     with Session(ledger.engine) as session:
+        assert session.scalar(select(func.count()).select_from(Candidate)) == 1
         assert session.get(Candidate, candidate["id"]).state == "proposed"
     assert ledger.pending() == []
 

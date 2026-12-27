@@ -115,3 +115,21 @@ def test_distinct_candidates_compete_for_one_head(writers):
     assert len(winners) == 1
     assert [item.candidate_id for item, _ in ledger.pending()] == winners
     assert [item.candidate_id for item in ledger.visible(tokens["reader"], "demo")] == winners
+
+
+def test_aborted_stage_leaves_source_available_to_retry(writers, monkeypatch):
+    ledger, _, _ = writers
+    record = ledger._event
+
+    def interrupt(*args):
+        record(*args)
+        raise RuntimeError("abort before commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger, "_event", interrupt)
+        with pytest.raises(RuntimeError, match="abort before commit"):
+            propose(writers, "first", body="shared")
+    with Session(ledger.engine) as session:
+        for model in (Source, Candidate, GovernanceEvent):
+            assert session.scalar(select(func.count()).select_from(model)) == 0
+    assert propose(writers, "first", body="shared")["state"] == "proposed"
