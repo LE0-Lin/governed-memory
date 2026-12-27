@@ -22,12 +22,14 @@ class Identity:
 
 
 def authenticate(
-    session: Session, token: str, project: str, roles=(), *, authorizer=None
+    session: Session, token: str, project: str, roles=(), *, authorizer=None, lock_grant=False
 ) -> Identity:
     principal = session.scalar(select(Principal).where(Principal.token_hash == token_hash(token)))
     if principal is None or principal.disabled:
         raise Denied("invalid credential")
-    grant = session.get(Grant, (principal.id, project))
+    grant = session.get(
+        Grant, (principal.id, project), with_for_update={"read": True} if lock_grant else None
+    )
     if grant is None or (roles and grant.role not in roles):
         raise Denied("project permission denied")
     identity = Identity(principal.id, project, grant.role)

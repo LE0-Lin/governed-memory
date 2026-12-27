@@ -73,6 +73,14 @@ class Ledger:
             )
             session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
+    def _writer(self, session, token, project, roles):
+        # A queued writer may lose its grant. Check after the wait, then hold
+        # the grant against deletion until this transaction commits.
+        self._lock_project(session, project)
+        return authenticate(
+            session, token, project, roles, authorizer=self.authorizer, lock_grant=True
+        )
+
     def propose(
         self,
         token: str,
@@ -111,8 +119,7 @@ class Ledger:
     def propose_many(self, token: str, project: str, proposals: list[dict]) -> list[dict]:
         """Stage all proposals in one transaction; any failure rolls back the batch."""
         with Session(self.engine) as session, session.begin():
-            actor = self.authenticate(session, token, project, ("agent", "approver", "admin"))
-            self._lock_project(session, project)
+            actor = self._writer(session, token, project, ("agent", "approver", "admin"))
             return [
                 self._stage_proposal(session, actor, project, **proposal) for proposal in proposals
             ]
@@ -246,11 +253,14 @@ class Ledger:
     @staticmethod
     def _queue(s, version):
         s.flush()
-        job = s.get(ProjectionJob, version.id)
-        if job:
-            job.completed = False
-            job.generation += 1
-        else:
+        # Always write both fields. An old delivery can finish while this
+        # transaction is in flight, even if the job was pending when we started.
+        changed = s.execute(
+            update(ProjectionJob)
+            .where(ProjectionJob.id == version.id)
+            .values(completed=False, generation=ProjectionJob.generation + 1)
+        )
+        if not changed.rowcount:
             s.add(ProjectionJob(id=version.id, completed=False, attempts=0, generation=0))
 
     def _insert_version(self, s, c, start, end, now, *, original=None):
@@ -288,8 +298,7 @@ class Ledger:
         if not reason.strip():
             raise ValueError("a decision reason is required")
         with Session(self.engine) as s, s.begin():
-            actor = self.authenticate(s, token, project, ("approver", "admin"))
-            self._lock_project(s, project)
+            actor = self._writer(s, token, project, ("approver", "admin"))
             c = s.get(Candidate, candidate_id)
             if c is None or c.project != project:
                 raise Denied("memory not accessible")
@@ -347,8 +356,7 @@ class Ledger:
         if not reason.strip():
             raise ValueError("a decision reason is required")
         with Session(self.engine) as session, session.begin():
-            actor = self.authenticate(session, token, project, ("admin", "approver"))
-            self._lock_project(session, project)
+            actor = self._writer(session, token, project, ("admin", "approver"))
             incoming = session.get(Candidate, candidate_id)
             target = session.get(Candidate, target_id)
             if (
@@ -425,8 +433,7 @@ class Ledger:
     def reconcile_support_dependencies(self, token: str, project: str) -> int:
         """Repair pre-v0.6.1 cascades during an explicit operator upgrade; safe to repeat."""
         with Session(self.engine) as session, session.begin():
-            actor = self.authenticate(session, token, project, ("admin",))
-            self._lock_project(session, project)
+            actor = self._writer(session, token, project, ("admin",))
             revoked_supports = list(
                 session.scalars(
                     select(SourceSupport.evidence_candidate_id)
@@ -442,16 +449,16 @@ class Ledger:
 
     def _queue_candidates(self, session, candidate_ids, *, bump_heads=False):
         versions = list(
-            session.scalars(select(FactVersion).where(FactVersion.candidate_id.in_(candidate_ids)))
+            session.scalars(
+                select(FactVersion).where(
+                    id_filter(session, FactVersion.candidate_id, candidate_ids)
+                )
+            )
         )
         if bump_heads and versions:
             session.execute(
                 update(FactHead)
-                .where(
-                    FactHead.fact_id.in_(
-                        {version.fact_id for version in versions},
-                    )
-                )
+                .where(id_filter(session, FactHead.fact_id, {v.fact_id for v in versions}))
                 .values(revision=FactHead.revision + 1)
             )
         # Reviews also lock the fact head before the outbox. Keep that order on withdrawal.
@@ -466,6 +473,7 @@ class Ledger:
         now,
         *,
         closed_snapshots=None,
+        replacement_id=None,
         source_id=None,
         support_id=None,
     ):
@@ -477,7 +485,7 @@ class Ledger:
             affected.update(
                 session.scalars(
                     select(MemoryDependency.candidate_id).where(
-                        MemoryDependency.parent_version_id.in_(closed_snapshots)
+                        id_filter(session, MemoryDependency.parent_version_id, closed_snapshots)
                     )
                 )
             )
@@ -510,13 +518,15 @@ class Ledger:
                     session.scalars(
                         select(MemoryDependency.candidate_id)
                         .join(FactVersion, FactVersion.id == MemoryDependency.parent_version_id)
-                        .where(FactVersion.candidate_id.in_(frontier))
+                        .where(id_filter(session, FactVersion.candidate_id, frontier))
                     )
                 )
                 - affected
             )
             affected.update(children)
             frontier = children
+        if replacement_id in affected:
+            raise Conflict("correction would invalidate its own evidence")
         invalidated = 0
         for identifier in sorted(affected):
             child = session.get(Candidate, identifier)
@@ -630,7 +640,12 @@ class Ledger:
                 self._event(session, prior, actor.id, "superseded", f"replaced by {candidate.id}")
         if current:
             self._invalidate_dependents(
-                session, [], actor, now, closed_snapshots=[old.id for old in current]
+                session,
+                [],
+                actor,
+                now,
+                closed_snapshots=[old.id for old in current],
+                replacement_id=candidate.id,
             )
         self._insert_version(session, candidate, candidate.valid_from, candidate.valid_until, now)
 
@@ -687,78 +702,80 @@ class Ledger:
             return result
 
     def explain(self, token: str, project: str, memory_id: str) -> dict:
-        with Session(self.engine) as s:
+        with Session(self._read_engine) as s:
             actor = self.authenticate(s, token, project)
-            c = s.get(Candidate, memory_id)
-            if c is None:
-                version = s.get(FactVersion, memory_id)
-                c = s.get(Candidate, version.candidate_id) if version else None
-            if c is None or c.project != project:
-                raise Denied("memory not accessible")
-            source = s.get(Source, c.source_id)
-            if (
-                c.state in {"proposed", "rejected"}
-                and c.proposer != actor.id
-                and actor.role
-                not in {
-                    "approver",
-                    "admin",
-                }
-            ):
-                raise Denied("staged memory is not accessible")
-            if c.state in {"proposed", "rejected"}:
-                self._source_access(source, actor)
-                sources = [] if source.revoked_at else [source_reference(c, source)]
-            else:
-                sources = approved_sources(s, c, instant(self.clock()), actor)
-            if not sources or not dependencies.available(s, c.id, instant(self.clock()), actor):
-                raise Denied("memory withdrawn or no supporting source is accessible")
-            primary = sources[0]
-            result = self._candidate(c)
-            result["source_id"] = primary.id
-            result["source"] = {
-                "id": primary.id,
-                "locator": primary.locator,
-                "sha256": primary.content_hash,
-                "fragment": primary.fragment,
+            return self._explain(s, actor, project, memory_id)
+
+    def _explain(self, s, actor, project, memory_id):
+        c = s.get(Candidate, memory_id)
+        if c is None:
+            version = s.get(FactVersion, memory_id)
+            c = s.get(Candidate, version.candidate_id) if version else None
+        if c is None or c.project != project:
+            raise Denied("memory not accessible")
+        source = s.get(Source, c.source_id)
+        if (
+            c.state in {"proposed", "rejected"}
+            and c.proposer != actor.id
+            and actor.role
+            not in {
+                "approver",
+                "admin",
             }
-            result["additional_sources"] = [asdict(ref) for ref in sources[1:]]
-            result["dependencies"] = [
-                edge.parent_version_id for edge in dependencies.dependencies(s, c.id)
-            ]
-            visible_support_revisions = set(
-                s.scalars(
-                    select(SourceSupport.target_revision).where(
-                        SourceSupport.candidate_id == c.id,
-                        SourceSupport.source_id.in_([ref.id for ref in sources]),
-                    )
+        ):
+            raise Denied("staged memory is not accessible")
+        if c.state in {"proposed", "rejected"}:
+            self._source_access(source, actor)
+            sources = [] if source.revoked_at else [source_reference(c, source)]
+        else:
+            sources = approved_sources(s, c, instant(self.clock()), actor)
+        if not sources or not dependencies.available(s, c.id, instant(self.clock()), actor):
+            raise Denied("memory withdrawn or no supporting source is accessible")
+        primary = sources[0]
+        result = self._candidate(c)
+        result["source_id"] = primary.id
+        result["source"] = {
+            "id": primary.id,
+            "locator": primary.locator,
+            "sha256": primary.content_hash,
+            "fragment": primary.fragment,
+        }
+        result["additional_sources"] = [asdict(ref) for ref in sources[1:]]
+        result["dependencies"] = [
+            edge.parent_version_id for edge in dependencies.dependencies(s, c.id)
+        ]
+        visible_support_revisions = set(
+            s.scalars(
+                select(SourceSupport.target_revision).where(
+                    SourceSupport.candidate_id == c.id,
+                    id_filter(s, SourceSupport.source_id, [ref.id for ref in sources]),
                 )
             )
-            primary_visible = any(ref.id == c.source_id for ref in sources)
-            result["events"] = [
-                {
-                    "actor": e.actor,
-                    "action": e.action,
-                    "at": e.occurred_at,
-                    "revision": e.revision,
-                    "reason": e.reason,
-                }
-                for e in s.scalars(
-                    select(GovernanceEvent)
-                    .where(
-                        GovernanceEvent.candidate_id == c.id,
-                    )
-                    .order_by(GovernanceEvent.revision)
+        )
+        primary_visible = any(ref.id == c.source_id for ref in sources)
+        result["events"] = [
+            {
+                "actor": e.actor,
+                "action": e.action,
+                "at": e.occurred_at,
+                "revision": e.revision,
+                "reason": e.reason,
+            }
+            for e in s.scalars(
+                select(GovernanceEvent)
+                .where(
+                    GovernanceEvent.candidate_id == c.id,
                 )
-                if (primary_visible and e.action != "support_added")
-                or e.revision in visible_support_revisions
-            ]
-            return result
+                .order_by(GovernanceEvent.revision)
+            )
+            if (primary_visible and e.action != "support_added")
+            or e.revision in visible_support_revisions
+        ]
+        return result
 
     def withdraw_source(self, token: str, project: str, source_id: str):
         with Session(self.engine) as s, s.begin():
-            actor = self.authenticate(s, token, project, ("admin", "approver"))
-            self._lock_project(s, project)
+            actor = self._writer(s, token, project, ("admin", "approver"))
             source = s.get(Source, source_id, with_for_update=True)
             if source is None or source.project != project:
                 raise Denied("source not accessible")
@@ -804,7 +821,7 @@ class Ledger:
                 self._invalidate_dependents(s, [], actor, source.revoked_at, source_id=source.id)
 
     def pending(self, limit: int = 100, project: str | None = None):
-        with Session(self.engine) as s:
+        with Session(self._read_engine) as s:
             rows = s.execute(
                 select(FactVersion, Candidate, Source, ProjectionJob.generation)
                 .join(
@@ -848,14 +865,14 @@ class Ledger:
 
     def requeue(self, token: str, project: str):
         with Session(self.engine) as s, s.begin():
-            self.authenticate(s, token, project, ("admin",))
+            self._writer(s, token, project, ("admin",))
             for version in s.scalars(select(FactVersion).where(FactVersion.project == project)):
                 self._queue(s, version)
 
     def preview(self, token: str, project: str, candidate_id: str):
-        result = self.explain(token, project, candidate_id)
-        with Session(self.engine) as s:
+        with Session(self._read_engine) as s:
             actor = self.authenticate(s, token, project, ("admin", "approver"))
+            result = self._explain(s, actor, project, candidate_id)
             head = s.get(FactHead, result["fact_id"])
             result["head_revision"] = head.revision if head else 0
             rows = s.execute(
@@ -897,9 +914,9 @@ class Ledger:
 
     def review_context(self, token, project, candidate_id):
         """All visible current beliefs overlapping a staged fact's valid interval."""
-        candidate = self.explain(token, project, candidate_id)
-        with Session(self.engine) as session:
+        with Session(self._read_engine) as session:
             actor = self.authenticate(session, token, project, ("admin", "approver"))
+            candidate = self._explain(session, actor, project, candidate_id)
             rows = session.execute(
                 select(FactVersion, Candidate)
                 .join(Candidate, Candidate.id == FactVersion.candidate_id)
@@ -942,8 +959,7 @@ class Ledger:
         if not reason.strip():
             raise ValueError("an entity resolution reason is required")
         with Session(self.engine) as session, session.begin():
-            actor = self.authenticate(session, token, project, ("admin", "approver"))
-            self._lock_project(session, project)
+            actor = self._writer(session, token, project, ("admin", "approver"))
             original = session.get(Candidate, candidate_id)
             target = session.get(FactVersion, target_version_id)
             if (
