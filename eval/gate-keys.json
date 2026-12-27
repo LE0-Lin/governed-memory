@@ -1,0 +1,362 @@
+[
+  {
+    "subject": "Hawthorn",
+    "predicate": "eviction policy",
+    "value": "least frequently used",
+    "neighbor": "admission policy=TinyLFU",
+    "alternative": "random",
+    "positive": [
+      "What is the eviction policy for Hawthorn?",
+      "How does Hawthorn decide which entry to remove?"
+    ],
+    "negative": [
+      "What is the eviction policy for Hawthorn replicas?",
+      "What is the eviction threshold for Hawthorn?"
+    ]
+  },
+  {
+    "subject": "Mistral",
+    "predicate": "partition key",
+    "value": "account UUID",
+    "neighbor": "partition count=24",
+    "alternative": "region",
+    "positive": [
+      "What's Mistral's partition key?",
+      "How are Mistral records assigned to shards?"
+    ],
+    "negative": [
+      "What is the secondary partition key for Mistral?",
+      "How large is a Mistral partition?"
+    ]
+  },
+  {
+    "subject": "Plover",
+    "predicate": "canary period",
+    "value": "45 minutes",
+    "neighbor": "canary traffic share=2 percent",
+    "alternative": "one hour",
+    "positive": [
+      "Show me the canary period of Plover.",
+      "How long do trial releases run on Plover?"
+    ],
+    "negative": [
+      "Who approves canary traffic for Plover?",
+      "What is the maximum canary period of Plover?"
+    ]
+  },
+  {
+    "subject": "Moss",
+    "predicate": "object expiry",
+    "value": "180 days",
+    "neighbor": "object storage class=cold",
+    "alternative": "90 days",
+    "positive": [
+      "What is Moss's object expiry?",
+      "How long does Moss retain a blob?"
+    ],
+    "negative": [
+      "Which command changes object expiry on Moss?",
+      "What's the object expiry of Moss in staging?"
+    ]
+  },
+  {
+    "subject": "Harrier",
+    "predicate": "checkpoint path",
+    "value": "/srv/ckpt",
+    "neighbor": "checkpoint mode=incremental",
+    "alternative": "/mnt/temp",
+    "positive": [
+      "What is the checkpoint path of Harrier?",
+      "Where does Harrier save its progress?"
+    ],
+    "negative": [
+      "What is the checkpoint path of Harrier on Windows?",
+      "How often does Harrier create a checkpoint?"
+    ]
+  },
+  {
+    "subject": "Fjord",
+    "predicate": "schema registry",
+    "value": "Apicurio",
+    "neighbor": "schema compatibility=backward",
+    "alternative": "Karapace",
+    "positive": [
+      "Which schema registry does Fjord use?",
+      "Where does Fjord publish message definitions?"
+    ],
+    "negative": [
+      "What schema registry version does Fjord use?",
+      "Who manages the schema registry for Fjord?"
+    ]
+  },
+  {
+    "subject": "Cress",
+    "predicate": "replication factor",
+    "value": "five",
+    "neighbor": "replication mode=async",
+    "alternative": "two",
+    "positive": [
+      "Cress replication factor?",
+      "How many nodes hold each Cress record?"
+    ],
+    "negative": [
+      "What is the minimum replication factor for Cress?",
+      "What is the replication lag for Cress?"
+    ]
+  },
+  {
+    "subject": "Kite",
+    "predicate": "merge strategy",
+    "value": "squash",
+    "neighbor": "merge authority=review board",
+    "alternative": "rebase",
+    "positive": [
+      "What's the merge strategy for Kite?",
+      "How do accepted changes enter the main branch of Kite?"
+    ],
+    "negative": [
+      "What's the merge strategy for Kite release branches?",
+      "How many reviews does Kite require before a merge?"
+    ]
+  },
+  {
+    "subject": "Reed",
+    "predicate": "batch deadline",
+    "value": "18:00 UTC",
+    "neighbor": "batch owner=payments",
+    "alternative": "20:00 UTC",
+    "positive": [
+      "What is Reed's batch deadline?",
+      "By when should the Reed job finish?"
+    ],
+    "negative": [
+      "What is Reed's batch start time?",
+      "What is Reed's batch deadline on weekends?"
+    ]
+  },
+  {
+    "subject": "Tide",
+    "predicate": "lock granularity",
+    "value": "row",
+    "neighbor": "lock ordering=ascending ID",
+    "alternative": "page",
+    "positive": [
+      "Show me Tide's lock granularity.",
+      "Which unit does Tide lock during a write?"
+    ],
+    "negative": [
+      "What is Tide's lock granularity for bulk updates?",
+      "How does Tide detect deadlocks?"
+    ]
+  },
+  {
+    "subject": "Brook",
+    "predicate": "spill directory",
+    "value": "/var/tmp/brook",
+    "neighbor": "spill trigger=85 percent utilization",
+    "alternative": "/tmp",
+    "positive": [
+      "What's the spill directory of Brook?",
+      "Where does Brook put data that no longer fits in RAM?"
+    ],
+    "negative": [
+      "What's the spill directory of Brook workers?",
+      "Who can read the Brook spill directory?"
+    ]
+  },
+  {
+    "subject": "Sparrow",
+    "predicate": "journal mode",
+    "value": "WAL",
+    "neighbor": "journal size cap=8 MiB",
+    "alternative": "truncate",
+    "positive": [
+      "Which journal mode does Sparrow use?",
+      "How are changes logged in Sparrow?"
+    ],
+    "negative": [
+      "Which journal mode does Sparrow use for temporary databases?",
+      "What is the journal flush interval for Sparrow?"
+    ]
+  },
+  {
+    "subject": "Eider",
+    "predicate": "replay horizon",
+    "value": "72 hours",
+    "neighbor": "replay concurrency=4",
+    "alternative": "24 hours",
+    "positive": [
+      "What is the replay horizon for Eider?",
+      "How far back can I reprocess Eider events?"
+    ],
+    "negative": [
+      "What is the replay horizon for Eider archives?",
+      "How long does an Eider replay take?"
+    ]
+  },
+  {
+    "subject": "Foxtrot",
+    "predicate": "retry budget",
+    "value": "three attempts",
+    "neighbor": "retry backoff=exponential",
+    "alternative": "one attempt",
+    "positive": [
+      "Foxtrot retry budget?",
+      "How many times can Foxtrot try the operation again?"
+    ],
+    "negative": [
+      "What's the daily retry budget for Foxtrot?",
+      "How much jitter does Foxtrot add between retries?"
+    ]
+  },
+  {
+    "subject": "Sage",
+    "predicate": "scrub cadence",
+    "value": "weekly",
+    "neighbor": "scrub priority=low",
+    "alternative": "monthly",
+    "positive": [
+      "Show me the scrub cadence for Sage.",
+      "How frequently does Sage verify disk integrity?"
+    ],
+    "negative": [
+      "What is the scrub cadence for Sage during recovery?",
+      "When did the last Sage scrub finish?"
+    ]
+  },
+  {
+    "subject": "Garnet",
+    "predicate": "audit principal",
+    "value": "audit-service",
+    "neighbor": "audit sink=syslog",
+    "alternative": "root",
+    "positive": [
+      "What's Garnet's audit principal?",
+      "Which account performs auditing for Garnet?"
+    ],
+    "negative": [
+      "Who rotates the credentials of Garnet's audit principal?",
+      "What is Garnet's audit retention?"
+    ]
+  },
+  {
+    "subject": "Osprey",
+    "predicate": "compaction trigger",
+    "value": "16 segments",
+    "neighbor": "compaction concurrency=2",
+    "alternative": "32 segments",
+    "positive": [
+      "What is the compaction trigger of Osprey?",
+      "What causes Osprey to consolidate segments?"
+    ],
+    "negative": [
+      "What is the compaction trigger of Osprey during import?",
+      "How long does compaction take in Osprey?"
+    ]
+  },
+  {
+    "subject": "Spruce",
+    "predicate": "default collation",
+    "value": "C.UTF-8",
+    "neighbor": "default timezone=UTC",
+    "alternative": "POSIX",
+    "positive": [
+      "Which default collation does Spruce use?",
+      "What controls the default ordering of text in Spruce?"
+    ],
+    "negative": [
+      "Which default collation does Spruce use on mobile?",
+      "What is the default encoding for Spruce?"
+    ]
+  },
+  {
+    "subject": "Umber",
+    "predicate": "read quorum",
+    "value": "four nodes",
+    "neighbor": "write quorum=five nodes",
+    "alternative": "one node",
+    "positive": [
+      "What is Umber's read quorum?",
+      "How many servers need to agree for an Umber read?"
+    ],
+    "negative": [
+      "What is Umber's read quorum during failover?",
+      "What is the timeout for quorum reads in Umber?"
+    ]
+  },
+  {
+    "subject": "Heron",
+    "predicate": "page checksum",
+    "value": "CRC32C",
+    "neighbor": "page size=16 KiB",
+    "alternative": "xxHash",
+    "positive": [
+      "Heron page checksum?",
+      "How does Heron detect corrupted pages?"
+    ],
+    "negative": [
+      "What is the page checksum of Heron backups?",
+      "When does Heron validate a page checksum?"
+    ]
+  },
+  {
+    "subject": "Pumice",
+    "predicate": "scheduling discipline",
+    "value": "weighted fair queuing",
+    "neighbor": "scheduling quantum=10 ms",
+    "alternative": "FIFO",
+    "positive": [
+      "What's the scheduling discipline for Pumice?",
+      "How does Pumice divide execution time among waiting jobs?"
+    ],
+    "negative": [
+      "What's the scheduling discipline for Pumice background jobs?",
+      "Which process implements the Pumice scheduler?"
+    ]
+  },
+  {
+    "subject": "Aster",
+    "predicate": "lease renewal interval",
+    "value": "ten seconds",
+    "neighbor": "lease duration=60 seconds",
+    "alternative": "five seconds",
+    "positive": [
+      "Show me the lease renewal interval of Aster.",
+      "How often does Aster refresh a lease?"
+    ],
+    "negative": [
+      "What is the lease renewal interval of Aster in degraded mode?",
+      "What is the grace period for expired Aster leases?"
+    ]
+  },
+  {
+    "subject": "Grove",
+    "predicate": "watermark delay",
+    "value": "20 minutes",
+    "neighbor": "watermark source=event clock",
+    "alternative": "one minute",
+    "positive": [
+      "What is the watermark delay for Grove?",
+      "How late may Grove events arrive before the window closes?"
+    ],
+    "negative": [
+      "What is the watermark delay for Grove imports?",
+      "What happens to events behind the Grove watermark?"
+    ]
+  },
+  {
+    "subject": "Dune",
+    "predicate": "archive suffix",
+    "value": ".tar.zst",
+    "neighbor": "archive owner=system user",
+    "alternative": ".zip",
+    "positive": [
+      "What's Dune's archive suffix?",
+      "What extension do compressed Dune bundles have?"
+    ],
+    "negative": [
+      "What's Dune's archive suffix for encrypted bundles?",
+      "Where does Dune keep archives?"
+    ]
+  }
+]

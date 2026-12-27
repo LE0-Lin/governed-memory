@@ -53,3 +53,25 @@ Dev probes for v2 empty responses record full, subject, predicate/value,
 subject-deleted query against predicate/value, and subject-deleted query
 against predicate logits. The initial raw/v2 baseline used service latency.
 The paired runs use elapsed time including any shadow evaluation.
+
+## Separate exact-key study
+
+The term-deletion candidate failed. Do not reuse its test set for selection.
+Freeze gate-keys.json before scoring. This narrower task asks whether an
+explicit subject and predicate can resolve an empty result without inferring
+a synonym. It deliberately includes one named-field lookup and one free
+paraphrase per subject. Use the same project generator, control, budget and
+negative construction for 24 fresh subjects. Report both positive strata
+separately. This study cannot establish better recall on free paraphrases.
+
+Predeclare a whole-question match for a bare subject followed by predicate,
+a possessive, a predicate followed by "of" or "for" and subject, or "which
+<predicate> does <subject> use". Allow an optional "what is", "what's" or
+"show me" with optional article, final question mark or period, whitespace
+normalization and case folding. Preserve internal punctuation and every
+qualifier. If v2 accepts anything, do nothing. Otherwise require one unique
+structured match within the scoring window. Only try on a complete window
+of at most 50 eligible facts. No score thresholds are learned. Use the
+same acceptance rule as above, including no newly answered negatives.
+Keep the method opt-in if it passes. Recheck the earlier splits for
+regressions only. No further selection on these inputs.
