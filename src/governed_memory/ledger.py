@@ -327,15 +327,20 @@ class Ledger:
             raise ValueError("a decision reason is required")
         with Session(self.engine) as s, s.begin():
             actor = self._writer(s, token, project, ("approver", "admin"))
-            c = s.get(Candidate, candidate_id)
-            if c is None or c.project != project:
+            row = s.execute(
+                select(Candidate, Source)
+                .join(Source, Source.id == Candidate.source_id)
+                .where(Candidate.id == candidate_id, Candidate.project == project)
+                .with_for_update(of=Source)
+            ).one_or_none()
+            if row is None:
                 raise Denied("memory not accessible")
-            self._source_access(s.get(Source, c.source_id), actor)
+            c, source = row
+            self._source_access(source, actor)
             if c.revision != expected_revision:
                 raise Conflict("revision changed; inspect the current change set")
             target = {"approve": "active", "reject": "rejected", "revoke": "revoked"}[action]
             protected_fact = self._is_protected(s, c.fact_id)
-            source = s.get(Source, c.source_id, with_for_update=True)
             self.policy.check(
                 Decision(
                     actor.role,
