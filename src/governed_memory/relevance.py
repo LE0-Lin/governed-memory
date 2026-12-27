@@ -54,18 +54,35 @@ class RelevanceGate:
         subject_score: float | None = None,
         pv_score: float | None = None,
     ) -> bool:
+        return (
+            self.rejection_reason(
+                query, item, full_score, subject_score=subject_score, pv_score=pv_score
+            )
+            is None
+        )
+
+    def rejection_reason(
+        self,
+        query: str,
+        item,
+        full_score: float,
+        *,
+        subject_score: float | None = None,
+        pv_score: float | None = None,
+    ) -> str | None:
+        """Return the first failed check for local diagnostics on authorized evidence."""
         if not self.is_structured_fact(item):
-            return full_score >= self.minimum_passage_score
+            return None if full_score >= self.minimum_passage_score else "passage"
         if full_score < self.minimum_score:
-            return False
+            return "full"
         if subject_score is None or pv_score is None:
             raise ValueError("structured relevance check requires subject and predicate scores")
         if max(subject_score, pv_score) < self.minimum_anchor_score:
-            return False
+            return "anchor"
         extra_terms = set(content_words(query)) - set(content_words(item.subject))
         if extra_terms and (full_score - subject_score) < self.minimum_gain:
-            return False
-        return True
+            return "gain"
+        return None
 
 
 def calibrated_cutoff(reranker) -> float:
