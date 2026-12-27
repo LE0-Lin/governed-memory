@@ -19,6 +19,11 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+The [approval study](../eval/RESULTS-approval.md) separates project lock
+wait, history replacement, dependency invalidation and commit. In bursts
+of eight corrections with 32 direct descendants each, median lock hold
+fell from 373 to 62 ms. Corrections without descendants were slower.
+
 The [PostgreSQL writer study](../eval/RESULTS-write-locks.md) compares
 independent proposals, duplicate submissions and mixed approvals. At
 eight clients, independent proposals in one project reached 184.5 calls/s
