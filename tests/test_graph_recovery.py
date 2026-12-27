@@ -135,3 +135,36 @@ async def test_competing_corrections_project_only_the_winner(context, projection
         (False, old.candidate_id),
         (True, winners[0]),
     ]
+
+
+async def test_failed_embedding_does_not_starve_unrelated_deletion(
+    context, projection, monkeypatch
+):
+    ledger, _, tokens = context
+    graph, group = projection
+    for subject in ("frontend", "backend"):
+        candidate = ledger.propose(
+            tokens["agent"],
+            "demo",
+            subject=subject,
+            predicate="owner",
+            value="platform",
+            valid_from="2030-01-01T00:00:00Z",
+        )
+        approve(context, candidate)
+    assert await project_pending(ledger, graph) == {"projected": 2, "failed": 0}
+    ledger.requeue(tokens["admin"], "demo")
+    [(first, _), (second, _)] = ledger.pending()
+    ledger.withdraw_source(tokens["admin"], "demo", second.source_id)
+
+    async def unavailable(text):
+        raise ConnectionError("embedding service down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(graph.embedder, "create", unavailable)
+        for _ in range(3):
+            await project_pending(ledger, graph, limit=1)
+        assert (await counts(graph, group))[1] == 1
+        assert [e.id for e, _ in ledger.pending()] == [first.id]
+    assert await project_pending(ledger, graph, limit=1) == {"projected": 1, "failed": 0}
+    assert not ledger.pending()
