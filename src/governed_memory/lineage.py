@@ -111,7 +111,8 @@ def drain(engine, project, endpoint, *, api_key=None, limit=100):
                     select(LineageEvent.id)
                     .join(LineageDelivery)
                     .where(LineageEvent.project == project, LineageDelivery.completed.is_(False))
-                    .order_by(LineageEvent.id)
+                    # A rejected event must not monopolize every bounded batch.
+                    .order_by(LineageDelivery.attempts, LineageEvent.id)
                     .limit(limit)
                 )
             )

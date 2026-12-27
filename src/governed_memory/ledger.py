@@ -5,7 +5,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import case, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from governed_memory import dependencies, lineage
@@ -253,12 +253,12 @@ class Ledger:
     @staticmethod
     def _queue(s, version):
         s.flush()
-        # Always write both fields. An old delivery can finish while this
-        # transaction is in flight, even if the job was pending when we started.
+        # Reopen atomically even if an old delivery completes during this write.
+        # Its error belongs to the previous generation.
         changed = s.execute(
             update(ProjectionJob)
             .where(ProjectionJob.id == version.id)
-            .values(completed=False, generation=ProjectionJob.generation + 1)
+            .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
         )
         if not changed.rowcount:
             s.add(ProjectionJob(id=version.id, completed=False, attempts=0, generation=0))
@@ -822,23 +822,22 @@ class Ledger:
 
     def pending(self, limit: int = 100, project: str | None = None):
         with Session(self._read_engine) as s:
+            # A failing UUID prefix must not prevent later deletions. Limit the
+            # keys before loading candidate and source payloads.
+            priority = case((ProjectionJob.error.is_(None), 0), else_=ProjectionJob.attempts)
+            jobs = select(
+                ProjectionJob.id, ProjectionJob.generation, priority.label("priority")
+            ).where(ProjectionJob.completed.is_(False))
+            if project:
+                jobs = jobs.join(FactVersion).where(FactVersion.project == project)
+            batch = jobs.order_by(priority, ProjectionJob.id).limit(limit).subquery()
             rows = s.execute(
-                select(FactVersion, Candidate, Source, ProjectionJob.generation)
-                .join(
-                    ProjectionJob,
-                    ProjectionJob.id == FactVersion.id,
-                )
+                select(FactVersion, Candidate, Source, batch.c.generation)
+                .join(batch, batch.c.id == FactVersion.id)
                 .join(Candidate, Candidate.id == FactVersion.candidate_id)
-                .join(
-                    Source,
-                    Source.id == FactVersion.source_id,
-                )
-                .where(ProjectionJob.completed.is_(False))
-                .where(*([FactVersion.project == project] if project else []))
-                .order_by(FactVersion.id)
-                .limit(limit)
-            )
-            rows = rows.all()
+                .join(Source, Source.id == FactVersion.source_id)
+                .order_by(batch.c.priority, batch.c.id)
+            ).all()
             source_map = approved_source_map(s, [c for _, c, _, _ in rows], instant(self.clock()))
             dependency_map = dependencies.availability(
                 s, [c.id for _, c, _, _ in rows], instant(self.clock())
@@ -861,7 +860,8 @@ class Ledger:
             job = s.get(ProjectionJob, version_id, with_for_update=True)
             job.attempts += 1
             job.completed = error is None and job.generation == generation
-            job.error = error
+            if job.generation == generation:
+                job.error = error
 
     def requeue(self, token: str, project: str):
         with Session(self.engine) as s, s.begin():

@@ -44,3 +44,18 @@ def test_approval_cannot_apply_a_change_set_after_another_fact_approval(context)
             reason="old preview",
             expected_head=preview["head_revision"],
         )
+
+
+def test_new_generation_does_not_inherit_retry_priority(context):
+    ledger, _, tokens = context
+    approve(context, propose(context))
+    [(item, generation)] = ledger.pending()
+    ledger.mark_projection(item.id, generation, "embedding unavailable")
+    ledger.withdraw_source(tokens["admin"], "demo", item.source_id)
+    ledger.mark_projection(item.id, generation, "late failure")
+    [(deletion, current)] = ledger.pending(limit=1, project="demo")
+    assert deletion.withdrawn and current > generation
+    with Session(ledger.engine) as session:
+        job = session.get(ProjectionJob, item.id)
+        assert job.error is None
+        assert job.attempts == 2
