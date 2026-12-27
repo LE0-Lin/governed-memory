@@ -86,6 +86,16 @@ def initialize(engine):
                     """)
                     )
         elif engine.dialect.name == "postgresql":
+            # The dependency primary key starts with the child. Corrections
+            # and source withdrawals enter the graph from the other side.
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_memory_dependencies_parent_version_id "
+                "ON memory_dependencies (parent_version_id)"
+            )
+            conn.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_memory_dependencies_source_id "
+                "ON memory_dependencies (source_id)"
+            )
             conn.execute(
                 text("""
                 CREATE INDEX IF NOT EXISTS ix_fact_versions_time ON fact_versions

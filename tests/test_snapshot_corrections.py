@@ -8,7 +8,7 @@ from itertools import combinations
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from governed_memory.authorization import provision
@@ -252,3 +252,33 @@ async def test_postgres_correction_before_and_after_real_graph_delivery(context)
             "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n", group=group
         )
         await graph.close()
+
+
+@pytest.mark.integration
+def test_reverse_indexes_and_recursive_walk_on_existing_slices(context):
+    from governed_memory.db import initialize
+    from governed_memory.dependencies import snapshot_descendants
+
+    ledger, _, _ = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL recursive walk and upgrade")
+    parents = split_timeline(context)
+    approved = approve(context, stage(context, "api", "build", 1, 2, parents[1].id))
+    build = view(context, 1)["api"]
+    pending = stage(context, "docs", "publish", 1, 2, build.id, parents[1].id)
+    march = stage(context, "image", "push", 3, 4, parents[3].id)
+    sibling = stage(context, "image", "push", 5, 6, parents[5].id)
+    with ledger.engine.begin() as conn:
+        conn.exec_driver_sql("DROP INDEX ix_memory_dependencies_parent_version_id")
+        conn.exec_driver_sql("DROP INDEX ix_memory_dependencies_source_id")
+    initialize(ledger.engine)
+    initialize(ledger.engine)
+    with Session(ledger.engine) as session:
+        for column in ("parent_version_id", "source_id"):
+            name = "ix_memory_dependencies_" + column
+            assert session.scalar(text("SELECT to_regclass(:name)"), {"name": name})
+        closed = [parents[1].id, parents[3].id]
+        expected = {approved["id"], pending["id"], march["id"]}
+        assert ledger._walk_dependents(session, [], closed) == expected
+        assert snapshot_descendants(session, closed) == expected
+        assert snapshot_descendants(session, [parents[5].id]) == {sibling["id"]}

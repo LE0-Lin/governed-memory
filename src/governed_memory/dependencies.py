@@ -1,11 +1,28 @@
 """Dependency checks shared by approval, current reads and graph projection."""
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from governed_memory.db import id_filter
 from governed_memory.errors import Conflict, Denied
 from governed_memory.evidence import approved_source_map, approved_sources
 from governed_memory.models import Candidate, FactVersion, MemoryDependency
+
+_SNAPSHOT_WALK = text("""WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
+    SELECT NULL::varchar, unnest(CAST(:ids AS varchar[]))
+    UNION
+    SELECT d.candidate_id, v.id FROM lost
+    JOIN memory_dependencies d ON d.parent_version_id = lost.snapshot_id
+    LEFT JOIN fact_versions v ON v.candidate_id = d.candidate_id
+)
+SELECT DISTINCT candidate_id FROM lost WHERE candidate_id IS NOT NULL""")
+
+
+def snapshot_descendants(session, closed_snapshots):
+    """Start with exact closed slices. Only downstream assertions fan out to all versions."""
+    # LEFT JOIN retains proposals without snapshots. UNION visits each pair
+    # once even when several paths lead to the same dependent.
+    session.flush()
+    return set(session.scalars(_SNAPSHOT_WALK, {"ids": list(closed_snapshots)}))
 
 
 def dependencies(session, candidate_id):

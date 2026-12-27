@@ -111,22 +111,13 @@ def recompute(conn, total):
     }
 
 
-class Probe(Ledger):
-    def levels(self, session, kind, identifier):
-        self.found = set()
-        self._invalidate_dependents(
-            session,
-            [],
-            None,
-            None,
-            closed_snapshots=[identifier] if kind == "v" else None,
-            source_id=identifier if kind == "s" else None,
-        )
-        return self.found
-
-    def _transition_dependents(self, session, affected):
-        self.found = affected
-        return []
+def levels(session, kind, identifier):
+    return Ledger._walk_dependents(
+        session,
+        [],
+        closed_snapshots=[identifier] if kind == "v" else None,
+        source_id=identifier if kind == "s" else None,
+    )
 
 
 def recursive(session, kind, identifier):
@@ -193,8 +184,7 @@ def compare(engine, total, out):
             {k: len(v) for k, v in expected.items()},
             flush=True,
         )
-    probe = Probe(engine)
-    methods = {"levels": probe.levels, "cte": recursive}
+    methods = {"levels": levels, "cte": recursive}
     for design in DESIGNS:
         with engine.begin() as conn:
             size, build = indexes(conn, design)

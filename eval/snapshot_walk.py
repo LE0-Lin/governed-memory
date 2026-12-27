@@ -7,24 +7,15 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from eval.dependency_graph import CASES, Probe, fixture, indexes, key, plans, recompute, recursive
+from eval.dependency_graph import CASES, fixture, indexes, key, levels, plans, recompute, recursive
 from eval.write_locks import isolated
-
-WALK = """WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
-    SELECT NULL::varchar, unnest(CAST(:ids AS varchar[]))
-    UNION
-    SELECT d.candidate_id, v.id FROM lost
-    JOIN memory_dependencies d ON d.parent_version_id = lost.snapshot_id
-    LEFT JOIN fact_versions v ON v.candidate_id = d.candidate_id
-)
-SELECT DISTINCT candidate_id FROM lost WHERE candidate_id IS NOT NULL"""
+from governed_memory.dependencies import snapshot_descendants
 
 
 def snapshot(session, kind, identifier):
-    return set(session.scalars(text(WALK), {"ids": [identifier]}))
+    return snapshot_descendants(session, [identifier])
 
 
 def run(path):
@@ -38,7 +29,7 @@ def run(path):
                 with engine.begin() as conn:
                     indexes(conn, "both")
                     expected = recompute(conn, total)
-                methods = {"levels": Probe(engine).levels, "cte": recursive, "snapshot": snapshot}
+                methods = {"levels": levels, "cte": recursive, "snapshot": snapshot}
                 for case, pair in CASES.items():
                     if pair[0] != "v":
                         continue
