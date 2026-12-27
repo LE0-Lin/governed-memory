@@ -100,15 +100,16 @@ class GraphProjection:
     async def rank(self, query: str, project: str, allowed_ids: list[str], limit: int) -> list[str]:
         if not allowed_ids:
             return []
-        # Check the stored model profile explicitly before querying the shared vector index.
-        records, _, _ = await self.graph.driver.execute_query(
-            "MATCH ()-[e:RELATES_TO]->() WHERE e.uuid IN $ids AND e.group_id=$project "
-            "AND e.embedding_profile=$profile RETURN e.uuid AS uuid",
-            ids=allowed_ids,
-            project=project,
-            profile=self.embedding_profile,
-        )
-        permitted = {record["uuid"] for record in records}
+        # Use an implicit read here. Managed retries can block ledger fallback for a minute.
+        async with self.graph.driver.session() as session:
+            records = await session.run(
+                "MATCH ()-[e:RELATES_TO]->() WHERE e.uuid IN $ids AND e.group_id=$project "
+                "AND e.embedding_profile=$profile RETURN e.uuid AS uuid",
+                ids=allowed_ids,
+                project=project,
+                profile=self.embedding_profile,
+            )
+            permitted = {record["uuid"] async for record in records}
         if not permitted:
             return []
         # Push down authority-derived permissions AND bitemporal eligibility before retrieval.

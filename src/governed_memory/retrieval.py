@@ -8,6 +8,8 @@ from governed_memory.budget import serialize as serialize
 from governed_memory.embedding import HashEmbedder, content_words, embed_many, words
 from governed_memory.native import kernels
 
+RERANK_LIMIT = 50
+
 
 def fusion_order(lexical, cosine, ids):
     """Reciprocal rank fusion with stable ID tie breaking, shared with external evaluation."""
@@ -40,7 +42,7 @@ async def hybrid_rank(
         projects = {item.project for item in evidence}
         if len(projects) != 1:
             raise ValueError("cached ranking must contain one project")
-        vectors = np.array(await document_cache.embed(embedder, projects.pop(), texts))
+        vectors = await document_cache.embed_matrix(embedder, projects.pop(), texts)
     # Send approved document text before awaiting unrelated query encoding. A withdrawal
     # during query encoding must not trigger a later outbound request with stale text.
     query_vector = np.array(await embedder.create(query))
@@ -151,49 +153,72 @@ class Retriever:
         if self.graph and eligible:
             try:
                 ids = await self.graph.rank(
-                    query, project, [e.id for e in eligible], min(len(eligible), max(k * 4, 50))
+                    query,
+                    project,
+                    [e.id for e in eligible],
+                    min(len(eligible), max(k * 4, RERANK_LIMIT)),
                 )
                 lookup = {e.id: e for e in eligible}
                 ranked = [lookup[item] for item in dict.fromkeys(ids) if item in lookup]
                 backend = "graphiti-hybrid-rrf"
             except Exception:
                 backend = "ledger-fallback:graph-unavailable"
-        # Fill missing/stale projection hits from the same authoritative, authorized set.
-        available = {
-            e.id: e
-            for e in self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
-        }
-        ranked = [available[e.id] for e in ranked if e.id in available]
-        present = {e.id for e in ranked}
-        fill = await hybrid_rank(
-            query,
-            [available[e.id] for e in eligible if e.id in available and e.id not in present],
-            embedder,
-            ranking_backend=self.ranking_backend,
-            document_cache=self.document_cache,
-        )
-        if fill and backend == "graphiti-hybrid-rrf":
-            backend = (
-                "graphiti-hybrid-rrf+ledger-fill"
-                if ranked
-                else "ledger-fallback:projection-missing"
-            )
-        ranked += fill
-        if self.reranker and ranked:
-            # Revalidate after candidate generation, before sending text to any reranker.
-            current = {
+
+        def refresh(items=None):
+            selection = {} if items is None else {"memory_ids": [e.id for e in items]}
+            return {
                 e.id: e
-                for e in self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
+                for e in self.ledger.visible(
+                    token, project, valid_at=valid_at, known_at=known_at, **selection
+                )
             }
-            ranked = [current[e.id] for e in ranked if e.id in current]
+
+        # A full graph prefix leaves no slots for local hits in the cross-encoder.
+        ready = False
+        if self.reranker and len(ranked) >= RERANK_LIMIT:
+            prefix = ranked[:RERANK_LIMIT]
+            current = refresh(prefix)
+            if len(current) == RERANK_LIMIT:
+                ranked = [current[e.id] for e in prefix]
+                ready = True
+
+        if not ready:
+            available = refresh()
+            ranked = [available[e.id] for e in ranked if e.id in available]
+            present = {e.id for e in ranked}
+            fill = await hybrid_rank(
+                query,
+                [available[e.id] for e in eligible if e.id in available and e.id not in present],
+                embedder,
+                ranking_backend=self.ranking_backend,
+                document_cache=self.document_cache,
+            )
+            if fill and backend == "graphiti-hybrid-rrf":
+                backend = (
+                    "graphiti-hybrid-rrf+ledger-fill"
+                    if ranked
+                    else "ledger-fallback:projection-missing"
+                )
+            ranked += fill
+            if self.reranker and ranked:
+                # A withdrawal during encoding may promote a hit from outside the prefix.
+                if len(ranked) > RERANK_LIMIT:
+                    current = refresh(ranked[:RERANK_LIMIT])
+                    if len(current) < RERANK_LIMIT:
+                        current = refresh()
+                else:
+                    current = refresh()
+                ranked = [current[e.id] for e in ranked if e.id in current][:RERANK_LIMIT]
+
+        if self.reranker and ranked:
             if (
                 self.min_relevance_score is None
                 and self.relevance_policy is None
                 and self.rerank_cache is None
             ):
-                ranked = await self.reranker.rerank(query, ranked[:50])
+                ranked = await self.reranker.rerank(query, ranked)
             else:
-                candidates = ranked[:50]
+                candidates = ranked
                 scores = await self._score_texts(project, query, [e.text for e in candidates])
                 ordered = sorted(
                     zip(candidates, scores, strict=True), key=lambda pair: (-pair[1], pair[0].id)
@@ -236,21 +261,11 @@ class Retriever:
                         if self.min_relevance_score is None or score >= self.min_relevance_score
                     ]
         # Recheck current ACL/revocation after retrieval, before serializing any text.
-        selection = {}
-        if ranked and len(ranked) < len(eligible):
-            selection["memory_ids"] = [item.id for item in ranked]
-        refreshed = {
-            e.id: e
-            for e in self.ledger.visible(
-                token, project, valid_at=valid_at, known_at=known_at, **selection
-            )
-        }
-        if selection and not refreshed:
+        narrow = bool(ranked) and len(ranked) < len(eligible)
+        refreshed = refresh(ranked if narrow else None)
+        if narrow and not refreshed:
             # Keep the existing reason when selected hits vanish but other evidence remains.
-            refreshed = {
-                e.id: e
-                for e in self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
-            }
+            refreshed = refresh()
         ranked = [refreshed[e.id] for e in ranked if e.id in refreshed]
         results, used = self.pack(ranked, token_budget, k)
         reason = "ok"

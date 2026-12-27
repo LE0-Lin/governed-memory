@@ -69,6 +69,10 @@ class MiniLMEmbedder(EmbedderClient):
     async def create_batch(self, input_data_list):
         if not input_data_list:
             return []
+        return (await self.create_batch_matrix(input_data_list)).tolist()
+
+    async def create_batch_matrix(self, input_data_list):
+        """Keep local document batches in NumPy until an external API needs lists."""
         vectors = await asyncio.to_thread(
             self.model.encode,
             input_data_list,
@@ -80,7 +84,7 @@ class MiniLMEmbedder(EmbedderClient):
         if vectors.shape != (len(input_data_list), self.native_dimensions):
             raise RuntimeError("embedding model returned unexpected dimensions")
         # Zero padding preserves cosine similarity while using the existing graph index width.
-        return np.pad(vectors, ((0, 0), (0, self.dimensions - self.native_dimensions))).tolist()
+        return np.pad(vectors, ((0, 0), (0, self.dimensions - self.native_dimensions)))
 
 
 class MiniLMReranker:

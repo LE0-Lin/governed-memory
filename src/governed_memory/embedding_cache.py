@@ -23,6 +23,11 @@ class DocumentEmbeddingCache:
         self._hits = self._encoding_requests = self._evictions = 0
 
     async def embed(self, client, project: str, texts: list[str]):
+        return (await self.embed_matrix(client, project, texts)).tolist()
+
+    async def embed_matrix(self, client, project: str, texts: list[str]) -> np.ndarray:
+        if not texts:
+            return np.empty((0, getattr(client, "dimensions", 0)))
         profile = embedding_profile(client)
         keys = [(project, profile, hashlib.sha256(text.encode()).hexdigest()) for text in texts]
         found, missing = {}, {}
@@ -37,7 +42,10 @@ class DocumentEmbeddingCache:
             self._encoding_requests += len(missing)
         if missing:
             try:
-                vectors = np.asarray(await embed_many(client, list(missing.values())), dtype=float)
+                batch = list(missing.values())
+                matrix = getattr(client, "create_batch_matrix", None)
+                values = await matrix(batch) if matrix else await embed_many(client, batch)
+                vectors = np.asarray(values, dtype=float)
             except (ValueError, TypeError):
                 raise RuntimeError("embedder returned invalid document vectors") from None
             dimensions = getattr(client, "dimensions", None)
@@ -49,9 +57,8 @@ class DocumentEmbeddingCache:
                 or not np.isfinite(vectors).all()
             ):
                 raise RuntimeError("embedder returned invalid document vectors")
-            additions = {
-                key: tuple(vector.tolist()) for key, vector in zip(missing, vectors, strict=True)
-            }
+            # A view would pin the entire batch after all but one row were evicted.
+            additions = {key: row.copy() for key, row in zip(missing, vectors, strict=True)}
             with self._lock:
                 for key, vector in additions.items():
                     self._entries[key] = vector
@@ -61,7 +68,7 @@ class DocumentEmbeddingCache:
                         self._evictions += 1
             found.update(additions)
         # Return copies: a caller must not mutate a vector held by another request.
-        return [list(found[key]) for key in keys]
+        return np.stack([found[key] for key in keys])
 
     def info(self):
         """Operator/test diagnostics; never expose global occupancy through an agent tool."""
