@@ -108,3 +108,31 @@ GM_TEST_NEO4J_PASSWORD and run the following command.
 ```sh
 python -m pytest -q tests/test_graph_recovery.py -k postgres
 ```
+
+## Progress with a bounded outbox
+
+[Issue #3](https://github.com/LE0-Lin/governed-memory/issues/3) covers a
+worker that stays alive but never reaches a deliverable job. Both drains
+used to sort by UUID and take a fixed prefix. We used a batch of one to
+reproduce the case where failures fill every slot.
+
+| Schedule | UUID order (7fa58b7) | Retry order |
+| --- | ---: | ---: |
+| Two graph writes, withdraw the second after requeue, fail embeddings for three drains | 2 edges remain | 1 edge remains |
+| Four lineage events, HTTP 503 on four drains | 1 distinct run ID sent | 4 distinct run IDs sent |
+
+Tests use SQLite and PostgreSQL 17.6, Neo4j 5.26.12 and a local HTTP
+collector. The graph test injects an embedding failure before graph I/O.
+Deletion still reaches Neo4j. After recovery the outstanding write succeeds
+and all four lineage events are delivered under their original IDs.
+
+The graph drain first considers jobs without a current error, then failed
+jobs by lifetime attempt count. A new generation clears the error. Lineage
+events are immutable so their attempt count alone suffices. UUID breaks
+ties. This gives progress for a finite backlog with repeated drains and
+recorded failures. A continuous stream of new jobs can still delay retries.
+The batch limit and at-least-once semantics are unchanged.
+
+```sh
+python -m pytest -q tests/test_graph_recovery.py tests/test_external_governance.py tests/test_projection.py -k "failed_embedding or bounded_lineage or retry_priority"
+```
