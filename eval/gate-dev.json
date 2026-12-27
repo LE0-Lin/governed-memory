@@ -1,0 +1,182 @@
+[
+  {
+    "subject": "Kestrel",
+    "predicate": "backup schedule",
+    "value": "every Friday at midnight",
+    "neighbor": "backup retention=14 days",
+    "alternative": "every Tuesday at noon",
+    "positive": [
+      "When does Kestrel run backups?",
+      "How often are Kestrel snapshots taken?"
+    ],
+    "negative": [
+      "Where are Kestrel backups stored?",
+      "Which encryption does Kestrel use for backups?"
+    ]
+  },
+  {
+    "subject": "Mica",
+    "predicate": "message size limit",
+    "value": "4 MiB",
+    "neighbor": "message lifetime=12 hours",
+    "alternative": "8 MiB",
+    "positive": [
+      "How large can a Mica message be?",
+      "What is the biggest payload Mica accepts?"
+    ],
+    "negative": [
+      "How many messages can Mica queue?",
+      "What is the minimum message size for Mica?"
+    ]
+  },
+  {
+    "subject": "Sundial",
+    "predicate": "incident escalation channel",
+    "value": "PagerDuty",
+    "neighbor": "incident commander=SRE lead",
+    "alternative": "Opsgenie",
+    "positive": [
+      "How does Sundial escalate incidents?",
+      "How are responders paged when Sundial breaks?"
+    ],
+    "negative": [
+      "What is the escalation delay for Sundial incidents?",
+      "Who can close a Sundial incident?"
+    ]
+  },
+  {
+    "subject": "Birch",
+    "predicate": "search engine",
+    "value": "OpenSearch",
+    "neighbor": "search refresh interval=30 seconds",
+    "alternative": "Solr",
+    "positive": [
+      "What powers search in Birch?",
+      "Which system indexes Birch documents for lookup?"
+    ],
+    "negative": [
+      "How many search shards does Birch have?",
+      "Which version of the search engine runs on Birch?"
+    ]
+  },
+  {
+    "subject": "Cobalt",
+    "predicate": "connection pool capacity",
+    "value": "60 connections",
+    "neighbor": "connection idle timeout=90 seconds",
+    "alternative": "32 connections",
+    "positive": [
+      "How many connections can Cobalt pool?",
+      "When does Cobalt run out of slots for database clients?"
+    ],
+    "negative": [
+      "What is the initial connection pool size in Cobalt?",
+      "How long will Cobalt wait for a free connection?"
+    ]
+  },
+  {
+    "subject": "Lark",
+    "predicate": "artifact signing key location",
+    "value": "hardware security module",
+    "neighbor": "artifact format=tar archive",
+    "alternative": "offline vault",
+    "positive": [
+      "Where is the Lark signing key kept?",
+      "What holds the secret used to sign Lark builds?"
+    ],
+    "negative": [
+      "How often does Lark rotate its signing key?",
+      "Who signs Lark artifacts?"
+    ]
+  },
+  {
+    "subject": "Quarry",
+    "predicate": "default compression algorithm",
+    "value": "Brotli",
+    "neighbor": "compression level=5",
+    "alternative": "gzip",
+    "positive": [
+      "How does Quarry compress data by default?",
+      "Which codec shrinks files for Quarry?"
+    ],
+    "negative": [
+      "Can Quarry turn compression off?",
+      "How much space does Quarry save by compressing files?"
+    ]
+  },
+  {
+    "subject": "Copper",
+    "predicate": "log cleanup policy",
+    "value": "delete after 45 days",
+    "neighbor": "log format=JSON",
+    "alternative": "archive after 7 days",
+    "positive": [
+      "When does Copper delete its logs?",
+      "How long until old Copper logs disappear?"
+    ],
+    "negative": [
+      "Where does Copper send logs?",
+      "What limits the size of a Copper log file?"
+    ]
+  },
+  {
+    "subject": "Tern",
+    "predicate": "deployment approver",
+    "value": "platform lead",
+    "neighbor": "deployment window=Sunday",
+    "alternative": "security team",
+    "positive": [
+      "Who approves a Tern deployment?",
+      "Whose permission does Tern need to go live?"
+    ],
+    "negative": [
+      "Who initiates a Tern deployment?",
+      "What tool deploys Tern?"
+    ]
+  },
+  {
+    "subject": "Velvet",
+    "predicate": "replica count",
+    "value": "three",
+    "neighbor": "replica placement=one per zone",
+    "alternative": "five",
+    "positive": [
+      "How many replicas does Velvet keep?",
+      "How many copies of the data are there in Velvet?"
+    ],
+    "negative": [
+      "How far behind are Velvet replicas allowed to fall?",
+      "How often does Velvet sync replicas?"
+    ]
+  },
+  {
+    "subject": "Basil",
+    "predicate": "metrics collection interval",
+    "value": "15 seconds",
+    "neighbor": "metrics collector=Telegraf",
+    "alternative": "one minute",
+    "positive": [
+      "How often are Basil metrics collected?",
+      "How much time passes between Basil samples?"
+    ],
+    "negative": [
+      "How long are Basil metrics kept?",
+      "Where are Basil metrics sent?"
+    ]
+  },
+  {
+    "subject": "Flint",
+    "predicate": "build cache directory",
+    "value": "/opt/flint/cache",
+    "neighbor": "build tool=Gradle",
+    "alternative": "/scratch/cache",
+    "positive": [
+      "Which directory holds the Flint build cache?",
+      "Where does Flint put reusable build outputs?"
+    ],
+    "negative": [
+      "How big is the Flint build cache?",
+      "When is the Flint build cache cleared?"
+    ]
+  }
+]

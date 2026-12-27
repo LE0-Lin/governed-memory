@@ -1,0 +1,242 @@
+[
+  {
+    "subject": "Marlin",
+    "predicate": "request rate limit",
+    "value": "120 requests per minute",
+    "neighbor": "request body limit=1 MiB",
+    "alternative": "30 requests per minute",
+    "positive": [
+      "How many requests per minute does Marlin allow?",
+      "How fast can I call Marlin before being throttled?"
+    ],
+    "negative": [
+      "How many simultaneous requests can Marlin serve?",
+      "Is Marlin rate limiting per user or per IP?"
+    ]
+  },
+  {
+    "subject": "Quartz",
+    "predicate": "data residency",
+    "value": "Canada",
+    "neighbor": "data classification=confidential",
+    "alternative": "Germany",
+    "positive": [
+      "Which country holds Quartz data?",
+      "Where must Quartz records stay geographically?"
+    ],
+    "negative": [
+      "Who owns the data in Quartz?",
+      "Which city hosts Quartz data?"
+    ]
+  },
+  {
+    "subject": "Nimbus",
+    "predicate": "dead letter destination",
+    "value": "failed-events queue",
+    "neighbor": "delivery guarantee=at least once",
+    "alternative": "quarantine topic",
+    "positive": [
+      "Where do dead letters go in Nimbus?",
+      "Where does Nimbus send messages it cannot deliver?"
+    ],
+    "negative": [
+      "When does Nimbus give up on a message?",
+      "How long are Nimbus dead letters retained?"
+    ]
+  },
+  {
+    "subject": "Topaz",
+    "predicate": "maintenance duration",
+    "value": "two hours",
+    "neighbor": "maintenance frequency=monthly",
+    "alternative": "one hour",
+    "positive": [
+      "How long is Topaz maintenance?",
+      "How much time is set aside to service Topaz?"
+    ],
+    "negative": [
+      "When does the Topaz maintenance window start?",
+      "Who schedules Topaz maintenance?"
+    ]
+  },
+  {
+    "subject": "Cedar",
+    "predicate": "authentication protocol",
+    "value": "SAML",
+    "neighbor": "authorization engine=Casbin",
+    "alternative": "OpenID Connect",
+    "positive": [
+      "Which protocol handles Cedar authentication?",
+      "How does Cedar verify who is signing in?"
+    ],
+    "negative": [
+      "Who is the identity provider for Cedar?",
+      "Which authentication library is installed in Cedar?"
+    ]
+  },
+  {
+    "subject": "Pelican",
+    "predicate": "rollout batch size",
+    "value": "ten hosts",
+    "neighbor": "rollout order=oldest hosts first",
+    "alternative": "two hosts",
+    "positive": [
+      "How many hosts are in a Pelican rollout batch?",
+      "How many machines receive a Pelican update at once?"
+    ],
+    "negative": [
+      "How long does Pelican pause between rollout batches?",
+      "How many batches does a Pelican rollout require?"
+    ]
+  },
+  {
+    "subject": "Violet",
+    "predicate": "invoice export format",
+    "value": "Parquet",
+    "neighbor": "invoice currency=EUR",
+    "alternative": "CSV",
+    "positive": [
+      "What format are Violet invoice exports in?",
+      "What file type will I get when I download invoices from Violet?"
+    ],
+    "negative": [
+      "How often does Violet export invoices?",
+      "Where are Violet invoice exports saved?"
+    ]
+  },
+  {
+    "subject": "Compass",
+    "predicate": "health check endpoint",
+    "value": "/ready",
+    "neighbor": "health check timeout=3 seconds",
+    "alternative": "/status",
+    "positive": [
+      "Which endpoint should I use to check Compass health?",
+      "What URL path tells me if Compass is ready to serve traffic?"
+    ],
+    "negative": [
+      "What port serves the Compass health check?",
+      "How often is Compass health checked?"
+    ]
+  },
+  {
+    "subject": "Otter",
+    "predicate": "transaction isolation level",
+    "value": "repeatable read",
+    "neighbor": "transaction log location=/data/wal",
+    "alternative": "serializable",
+    "positive": [
+      "Which transaction isolation level does Otter use?",
+      "What consistency setting governs concurrent reads in Otter transactions?"
+    ],
+    "negative": [
+      "What is the transaction timeout in Otter?",
+      "What database runs Otter transactions?"
+    ]
+  },
+  {
+    "subject": "Saffron",
+    "predicate": "alert threshold",
+    "value": "85 percent CPU",
+    "neighbor": "alert receiver=operations team",
+    "alternative": "95 percent CPU",
+    "positive": [
+      "At what CPU level does Saffron alert?",
+      "How busy must the processor get before Saffron sounds the alarm?"
+    ],
+    "negative": [
+      "How long must CPU stay high for Saffron to alert?",
+      "What memory threshold triggers a Saffron alert?"
+    ]
+  },
+  {
+    "subject": "Boulder",
+    "predicate": "password reset link lifetime",
+    "value": "20 minutes",
+    "neighbor": "password minimum length=16 characters",
+    "alternative": "5 minutes",
+    "positive": [
+      "How long is a Boulder password reset link valid?",
+      "When does the email link for changing a forgotten Boulder password expire?"
+    ],
+    "negative": [
+      "How many password reset links can Boulder issue per hour?",
+      "How long are Boulder passwords valid?"
+    ]
+  },
+  {
+    "subject": "Canary",
+    "predicate": "event serialization",
+    "value": "Protocol Buffers",
+    "neighbor": "event transport=NATS",
+    "alternative": "Avro",
+    "positive": [
+      "What does Canary use to serialize events?",
+      "How does Canary turn events into bytes for transmission?"
+    ],
+    "negative": [
+      "Where is the Canary event schema stored?",
+      "Which version of the event serializer does Canary use?"
+    ]
+  },
+  {
+    "subject": "Lighthouse",
+    "predicate": "dependency scanning tool",
+    "value": "Trivy",
+    "neighbor": "dependency update schedule=nightly",
+    "alternative": "Grype",
+    "positive": [
+      "What scans Lighthouse dependencies?",
+      "Which utility finds vulnerable packages in Lighthouse?"
+    ],
+    "negative": [
+      "Who reviews dependency scan results for Lighthouse?",
+      "When is a dependency scan triggered in Lighthouse?"
+    ]
+  },
+  {
+    "subject": "Wren",
+    "predicate": "lock acquisition timeout",
+    "value": "800 milliseconds",
+    "neighbor": "lock implementation=advisory locks",
+    "alternative": "two seconds",
+    "positive": [
+      "How long does Wren wait to acquire a lock?",
+      "When does Wren give up trying to obtain a lock?"
+    ],
+    "negative": [
+      "How long may Wren hold a lock?",
+      "How often does Wren retry lock acquisition?"
+    ]
+  },
+  {
+    "subject": "Mesa",
+    "predicate": "supported browser",
+    "value": "Firefox ESR",
+    "neighbor": "supported operating system=Debian",
+    "alternative": "Chromium",
+    "positive": [
+      "Which browser does Mesa support?",
+      "What web client can I use with Mesa?"
+    ],
+    "negative": [
+      "What is the oldest browser version supported by Mesa?",
+      "Which browser does Mesa use for automated tests?"
+    ]
+  },
+  {
+    "subject": "Sequoia",
+    "predicate": "snapshot restore command",
+    "value": "restorectl apply",
+    "neighbor": "snapshot storage=object bucket",
+    "alternative": "restorectl replay",
+    "positive": [
+      "Which command restores a Sequoia snapshot?",
+      "What do I type to bring Sequoia back from a saved snapshot?"
+    ],
+    "negative": [
+      "How long does a Sequoia snapshot restore take?",
+      "Which command creates a Sequoia snapshot?"
+    ]
+  }
+]
