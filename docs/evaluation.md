@@ -3,6 +3,11 @@
 This page summarizes the recorded benchmark runs, their denominators, and the
 conditions under which they were collected.
 
+The [short-fact gate study](../eval/RESULTS-gate-transfer.md) pairs paraphrases
+with missing attributes, unknown subjects and removed evidence. Run
+`python -m eval.gate_audit` to inspect per-query rejection reasons and
+negative counterexamples from the stored scores.
+
 ## Recorded measurements
 
 The [PostgreSQL read study](../eval/RESULTS-temporal-reads.md) times the

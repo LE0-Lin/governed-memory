@@ -108,6 +108,11 @@ Graphiti filled the reranker reduced graph median latency from 5.59 to
 1.21 s and P95 from 6.18 to 4.91 s. Both backends recovered 8 of 12 target
 snapshots. The slowest queries still needed local ranking.
 
+[Paraphrases and near misses](eval/RESULTS-gate-transfer.md) exposed a
+different bottleneck. With only three candidates, v2 recovered 16/32 targets.
+An experimental fallback recovered three more but broke two correct
+abstentions. The default remains unchanged.
+
 The first three rows use **v0.8.1** with PostgreSQL, Neo4j/Graphiti, OpenFGA
 and stdio MCP on a single CPU host with warmed models, `k=5` and a 1024-token budget.
 

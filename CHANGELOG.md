@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Explain short-fact rejections with `RelevanceGate.rejection_reason` and
+  [replay hard negatives](eval/RESULTS-gate-transfer.md) offline. No changes
+  to the default gate, model weights or MCP responses.
+
 - Skip local ranking when 50 current graph hits fill the reranker. Store
   cached vectors as NumPy rows and recheck shortlists before scoring.
   Fall back sooner on refused Bolt connections. [Measurements](eval/RESULTS-visible-pool.md)

@@ -8,6 +8,9 @@ local model judge. Each report retains its original scope and raw failures.
 The [v0.3 full-set results](RESULTS-v0.3.md) include both format variants and the
 recorded interruption affecting one answer timer.
 
+[Short-fact relevance diagnostics](RESULTS-gate-transfer.md) cover two
+unsuccessful recovery rules and a threshold analysis on paired negatives.
+
 ## Synthetic governance suite
 
 This is a small behavior suite for governance and temporal retrieval, not a conversational-memory benchmark or an LLM answer-accuracy evaluation. It contains 24 fictional project timelines from **8 template families**, with 192 evidence queries and 48 operation checks. Three variants of a family are correlated; counts are not independent scientific samples and no significance claim is made.
