@@ -6,12 +6,12 @@ from pathlib import Path
 from statistics import median
 
 
-def compare(rows):
+def compare(rows, method="candidate"):
     gains, losses, opened, wrong = [], [], [], []
     subjects = set()
     for r in rows:
         gold = set(r["gold"])
-        base, new = r["v2"]["ids"], r["candidate"]["ids"]
+        base, new = r["v2"]["ids"], r[method]["ids"]
         assert not base or base == new, r["index"]
         if gold and gold <= set(new) and not gold <= set(base):
             gains.append(r["index"])
@@ -47,18 +47,43 @@ def summarize(rows, method):
     )
 
 
-def report(directory):
+def read(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def report(directory, method="candidate"):
     results = {}
-    for name, n in [("dev", 84), ("test", 112), ("heldout", 80), ("engineering", 20)]:
-        rows = [json.loads(line) for line in (directory / f"{name}.jsonl").read_text().splitlines()]
+    sizes = {"dev": 84, "test": 112, "heldout": 80, "engineering": 20}
+    prefix = ""
+    if method == "keys":
+        sizes["keys"] = 168
+        prefix = "keys-"
+    for name, n in sizes.items():
+        rows = read(directory / f"{prefix}{name}.jsonl")
         assert [r["index"] for r in rows] == list(range(n))
-        metrics = {m: summarize(rows, m) for m in ("raw", "v2", "candidate")}
-        diff = compare(rows)
-        if name != "test":
+        metrics = {m: summarize(rows, m) for m in ("raw", "v2", method)}
+        diff = compare(rows, method)
+        if name != ("test" if method == "candidate" else "keys"):
             del diff["passes_test"]
+        if name == "keys":
+            control = read(directory / "keys-baseline.jsonl")
+            for a, b in zip(rows, control, strict=True):
+                assert all(a[k] == b[k] for k in ("project", "index", "kind", "gold"))
+                assert a["v2"]["ids"] == b["v2"]["ids"]
+                assert a["keys"]["scores"] == a["v2"]["scores"]
+            for i, label in enumerate(("named", "free")):
+                sample = rows[i::7]
+                assert len(sample) == 24 and all(r["gold"] for r in sample)
+                for m in metrics:
+                    metrics[m][label] = summarize(sample, m)["hits"]
         results[name] = {**metrics, "changes": diff}
     return results
 
 
 if __name__ == "__main__":
-    print(json.dumps(report(Path(__file__).parent / "results/gate-transfer"), indent=2))
+    directory = Path(__file__).parent / "results/gate-transfer"
+    for method, file in (("candidate", "summary.json"), ("keys", "keys-summary.json")):
+        results = report(directory, method)
+        assert results == json.loads((directory / file).read_text())
+        for name, metrics in results.items():
+            print(method, name, metrics["changes"])

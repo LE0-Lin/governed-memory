@@ -125,6 +125,8 @@ async def run(split, output, methods):
         services = {}
         for method in methods:
             gate = None if method == "raw" else policy
+            if method == "keys":
+                gate = calibrated_policy(scorer, exact_keys=True)
             services[method] = Retriever(
                 ledger,
                 embedder=embedder,
@@ -210,7 +212,9 @@ async def diagnostics(ledger, queries, rows, scorer, reverse):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("split", choices=["dev", "test", "heldout", "engineering"])
+    parser.add_argument("split", choices=["dev", "test", "heldout", "engineering", "keys"])
     parser.add_argument("output", type=Path)
+    parser.add_argument("--method", choices=["candidate", "baseline", "keys"], default="candidate")
     args = parser.parse_args()
-    asyncio.run(run(args.split, args.output, ["raw", "v2", "candidate"]))
+    methods = ["raw", "v2"] if args.method == "baseline" else ["raw", "v2", args.method]
+    asyncio.run(run(args.split, args.output, methods))

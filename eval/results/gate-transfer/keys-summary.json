@@ -1,0 +1,246 @@
+{
+  "dev": {
+    "raw": {
+      "hits": 24,
+      "positives": 24,
+      "empty": 0,
+      "negatives": 60,
+      "empty_by_kind": {},
+      "wrong": 204,
+      "scored": 228,
+      "median_ms": 43.1
+    },
+    "v2": {
+      "hits": 11,
+      "positives": 24,
+      "empty": 35,
+      "negatives": 60,
+      "empty_by_kind": {
+        "adjacent": 14,
+        "unknown": 7,
+        "removed": 14
+      },
+      "wrong": 49,
+      "scored": 447,
+      "median_ms": 56.96
+    },
+    "keys": {
+      "hits": 11,
+      "positives": 24,
+      "empty": 35,
+      "negatives": 60,
+      "empty_by_kind": {
+        "adjacent": 14,
+        "unknown": 7,
+        "removed": 14
+      },
+      "wrong": 49,
+      "scored": 447,
+      "median_ms": 58.76
+    },
+    "changes": {
+      "gains": [],
+      "gained_projects": 0,
+      "losses": [],
+      "reopened_negatives": [],
+      "extra_wrong": []
+    }
+  },
+  "test": {
+    "raw": {
+      "hits": 32,
+      "positives": 32,
+      "empty": 0,
+      "negatives": 80,
+      "empty_by_kind": {},
+      "wrong": 272,
+      "scored": 304,
+      "median_ms": 51.47
+    },
+    "v2": {
+      "hits": 16,
+      "positives": 32,
+      "empty": 43,
+      "negatives": 80,
+      "empty_by_kind": {
+        "adjacent": 19,
+        "removed": 16,
+        "unknown": 8
+      },
+      "wrong": 85,
+      "scored": 642,
+      "median_ms": 70.03
+    },
+    "keys": {
+      "hits": 16,
+      "positives": 32,
+      "empty": 43,
+      "negatives": 80,
+      "empty_by_kind": {
+        "adjacent": 19,
+        "removed": 16,
+        "unknown": 8
+      },
+      "wrong": 85,
+      "scored": 642,
+      "median_ms": 70.0
+    },
+    "changes": {
+      "gains": [],
+      "gained_projects": 0,
+      "losses": [],
+      "reopened_negatives": [],
+      "extra_wrong": []
+    }
+  },
+  "heldout": {
+    "raw": {
+      "hits": 47,
+      "positives": 48,
+      "empty": 0,
+      "negatives": 32,
+      "empty_by_kind": {},
+      "wrong": 213,
+      "scored": 320,
+      "median_ms": 51.07
+    },
+    "v2": {
+      "hits": 47,
+      "positives": 48,
+      "empty": 27,
+      "negatives": 32,
+      "empty_by_kind": {
+        "missing_attribute": 12,
+        "unrelated": 8,
+        "unknown_entity": 7
+      },
+      "wrong": 22,
+      "scored": 563,
+      "median_ms": 67.49
+    },
+    "keys": {
+      "hits": 47,
+      "positives": 48,
+      "empty": 27,
+      "negatives": 32,
+      "empty_by_kind": {
+        "missing_attribute": 12,
+        "unrelated": 8,
+        "unknown_entity": 7
+      },
+      "wrong": 22,
+      "scored": 563,
+      "median_ms": 66.51
+    },
+    "changes": {
+      "gains": [],
+      "gained_projects": 0,
+      "losses": [],
+      "reopened_negatives": [],
+      "extra_wrong": []
+    }
+  },
+  "engineering": {
+    "raw": {
+      "hits": 14,
+      "positives": 14,
+      "empty": 0,
+      "negatives": 6,
+      "empty_by_kind": {},
+      "wrong": 46,
+      "scored": 190,
+      "median_ms": 156.12
+    },
+    "v2": {
+      "hits": 14,
+      "positives": 14,
+      "empty": 4,
+      "negatives": 6,
+      "empty_by_kind": {
+        "withdrawn_negative": 1,
+        "dependency_invalidated_negative": 1,
+        "missing_attribute_negative": 1,
+        "unrelated_negative": 1
+      },
+      "wrong": 4,
+      "scored": 230,
+      "median_ms": 178.16
+    },
+    "keys": {
+      "hits": 14,
+      "positives": 14,
+      "empty": 4,
+      "negatives": 6,
+      "empty_by_kind": {
+        "withdrawn_negative": 1,
+        "dependency_invalidated_negative": 1,
+        "missing_attribute_negative": 1,
+        "unrelated_negative": 1
+      },
+      "wrong": 4,
+      "scored": 230,
+      "median_ms": 168.27
+    },
+    "changes": {
+      "gains": [],
+      "gained_projects": 0,
+      "losses": [],
+      "reopened_negatives": [],
+      "extra_wrong": []
+    }
+  },
+  "keys": {
+    "raw": {
+      "hits": 48,
+      "positives": 48,
+      "empty": 0,
+      "negatives": 120,
+      "empty_by_kind": {},
+      "wrong": 408,
+      "scored": 456,
+      "median_ms": 46.93,
+      "named": 24,
+      "free": 24
+    },
+    "v2": {
+      "hits": 28,
+      "positives": 48,
+      "empty": 47,
+      "negatives": 120,
+      "empty_by_kind": {
+        "adjacent": 17,
+        "unknown": 9,
+        "removed": 21
+      },
+      "wrong": 158,
+      "scored": 944,
+      "median_ms": 67.01,
+      "named": 24,
+      "free": 4
+    },
+    "keys": {
+      "hits": 28,
+      "positives": 48,
+      "empty": 47,
+      "negatives": 120,
+      "empty_by_kind": {
+        "adjacent": 17,
+        "unknown": 9,
+        "removed": 21
+      },
+      "wrong": 158,
+      "scored": 944,
+      "median_ms": 66.99,
+      "named": 24,
+      "free": 4
+    },
+    "changes": {
+      "gains": [],
+      "gained_projects": 0,
+      "losses": [],
+      "reopened_negatives": [],
+      "extra_wrong": [],
+      "passes_test": false
+    }
+  }
+}

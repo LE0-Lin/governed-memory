@@ -1,0 +1,102 @@
+diff --git a/src/governed_memory/relevance.py b/src/governed_memory/relevance.py
+index 6702549..c70bc32 100644
+--- a/src/governed_memory/relevance.py
++++ b/src/governed_memory/relevance.py
+@@ -32,4 +32,36 @@ class RelevanceGate:
+     passage_word_limit: int
+     minimum_passage_score: float
++    exact_keys: bool = False
++
++    def lookup(self, query, candidates):
++        """Match the whole field request, including any qualifiers and punctuation in keys."""
++        if not self.exact_keys:
++            return []
++        question = " ".join(query.casefold().split())
++        questions = {question}
++        if question.endswith(("?", ".")):
++            questions.add(question[:-1].rstrip())
++        # Keep every parse. An article or punctuation may be part of a key.
++        bodies = {
++            text.removeprefix(prefix)
++            for text in questions
++            for prefix in ("what is ", "what's ", "show me ")
++        } | questions
++        bodies |= {text.removeprefix("the ") for text in bodies}
++        found = []
++        for item in candidates:
++            if not self.is_structured_fact(item):
++                continue
++            subject = " ".join(item.subject.casefold().split())
++            predicate = " ".join(item.predicate.casefold().split())
++            forms = {
++                f"{subject} {predicate}",
++                f"{subject}'s {predicate}",
++                f"{predicate} of {subject}",
++                f"{predicate} for {subject}",
++            }
++            if forms & bodies or f"which {predicate} does {subject} use" in questions:
++                found.append(item)
++        return found if len(found) == 1 else []
+
+     def is_structured_fact(self, item) -> bool:
+@@ -77,5 +109,7 @@ def calibrated_cutoff(reranker) -> float:
+
+
+-def calibrated_policy(reranker, *, strict: bool = True) -> RelevanceGate | None:
++def calibrated_policy(
++    reranker, *, strict: bool = True, exact_keys: bool = False
++) -> RelevanceGate | None:
+     path = Path(__file__).parent / "data/minilm-relevance-v2.json"
+     policy = json.loads(path.read_text(encoding="utf-8"))
+@@ -88,5 +122,6 @@ def calibrated_policy(reranker, *, strict: bool = True) -> RelevanceGate | None:
+         raise ValueError("invalid calibrated passage word limit")
+     return RelevanceGate(
+-        version=str(policy["version"]),
++        version="minilm-relevance-v2+keys" if exact_keys else str(policy["version"]),
++        exact_keys=exact_keys,
+         minimum_score=_finite_number(policy["minimum_score"], "minimum score"),
+         minimum_anchor_score=_finite_number(policy["minimum_anchor_score"], "anchor score"),
+diff --git a/src/governed_memory/retrieval.py b/src/governed_memory/retrieval.py
+index dc3c8eb..263056a 100644
+--- a/src/governed_memory/retrieval.py
++++ b/src/governed_memory/retrieval.py
+@@ -141,4 +141,5 @@ class Retriever:
+         valid_at, known_at = valid_at or query_now, known_at or query_now
+         eligible = self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
++        eligible_count = len(eligible)
+         embedder = self.embedder
+         if isinstance(embedder, HashEmbedder):
+@@ -255,4 +256,7 @@ class Retriever:
+                         )
+                     ]
++                    # Only resolve a key when the entire eligible set was scored.
++                    if not ranked and len(candidates) == eligible_count:
++                        ranked = policy.lookup(query, candidates)
+                 else:
+                     ranked = [
+diff --git a/src/governed_memory/settings.py b/src/governed_memory/settings.py
+index 44514ab..79b6eaf 100644
+--- a/src/governed_memory/settings.py
++++ b/src/governed_memory/settings.py
+@@ -66,6 +66,6 @@ class Settings:
+
+         relevance = os.environ.get("MEMORY_RELEVANCE_FILTER", "auto")
+-        if relevance not in {"0", "1", "2", "auto"}:
+-            raise ValueError("MEMORY_RELEVANCE_FILTER must be 0, 1, 2 or auto")
++        if relevance not in {"0", "1", "2", "keys", "auto"}:
++            raise ValueError("MEMORY_RELEVANCE_FILTER must be 0, 1, 2, keys or auto")
+         try:
+             capacity = int(os.environ.get("MEMORY_DOCUMENT_CACHE_SIZE", "2048"))
+@@ -92,8 +92,10 @@ class Settings:
+
+             cutoff = calibrated_cutoff(reranker)
+-        elif reranker and relevance in {"2", "auto"}:
++        elif reranker and relevance in {"2", "keys", "auto"}:
+             from governed_memory.relevance import calibrated_policy
+
+-            policy = calibrated_policy(reranker, strict=(relevance == "2"))
++            policy = calibrated_policy(
++                reranker, strict=relevance != "auto", exact_keys=relevance == "keys"
++            )
+         cache = None
+         from governed_memory.embedding import HashEmbedder
