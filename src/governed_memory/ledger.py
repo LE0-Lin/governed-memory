@@ -183,7 +183,16 @@ class Ledger:
                 text("SELECT pg_advisory_xact_lock(hashtext(:project), hashtext(:source))"),
                 {"project": project, "source": source_id},
             )
-        source = session.get(Source, source_id)
+        # A candidate cannot predate its source. Check both idempotency keys
+        # in the same snapshot after acquiring the source lock.
+        match = session.execute(
+            select(Source, Candidate)
+            .outerjoin(
+                Candidate, (Candidate.source_id == Source.id) & (Candidate.id == candidate_id)
+            )
+            .where(Source.id == source_id)
+        ).one_or_none()
+        source, candidate = match if match else (None, None)
         if source is not None:
             self._source_access(source, actor)
             if source.revoked_at:
@@ -203,7 +212,6 @@ class Ledger:
                 )
             )
             session.flush()
-        candidate = session.get(Candidate, candidate_id)
         if candidate is None:
             candidate = Candidate(
                 id=candidate_id,
