@@ -113,6 +113,11 @@ different bottleneck. With only three candidates, v2 recovered 16/32 targets.
 An experimental fallback recovered three more but broke two correct
 abstentions. The default remains unchanged.
 
+The optional [extractive reader](eval/RESULTS-reader.md) tests whether
+the requested attribute is needed to extract an answer. On a separate
+set it raised recall from 16/40 to 18/40 with 60/100 negatives empty
+in both runs. Two earlier negative questions regressed. It is off by default.
+
 The first three rows use **v0.8.1** with PostgreSQL, Neo4j/Graphiti, OpenFGA
 and stdio MCP on a single CPU host with warmed models, `k=5` and a 1024-token budget.
 

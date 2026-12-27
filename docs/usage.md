@@ -12,7 +12,7 @@ Environment variables:
 | `MEMORY_OPA_URL` | Optional OPA base URL, e.g. `http://127.0.0.1:58181`; decisions then require OPA to allow them |
 | `MEMORY_LOCAL_EMBEDDING` | `1` selects the pinned local MiniLM embedder |
 | `MEMORY_LOCAL_RERANKER` | `1` selects the pinned local MiniLM cross-encoder |
-| `MEMORY_RELEVANCE_FILTER` | `auto` (default) applies the decomposed `minilm-relevance-v2` policy on the pinned local reranker; `1` selects the strict `1.4` scalar cutoff (`v1`); `2` requires `v2` strictly; `0` keeps all ranked candidates |
+| `MEMORY_RELEVANCE_FILTER` | `auto` (default) applies the decomposed `minilm-relevance-v2` policy on the pinned local reranker. [`reader`](#optional-extractive-reader) adds extractive recovery. `1` selects the strict `1.4` scalar cutoff (`v1`); `2` requires `v2` strictly; `0` keeps all ranked candidates |
 | `MEMORY_DOCUMENT_CACHE_SIZE` | Maximum document vectors per server process, default `2048`, range `0..10000`; `0` disables reuse |
 | `MEMORY_RERANK_CACHE_SIZE` | Maximum exact query/passage scores with the local cross-encoder, default `8192`, range `0..10000`; `0` disables reuse |
 | `MEMORY_MODEL_CACHE` | Optional directory for downloaded model weights/tokenizers |
@@ -200,6 +200,38 @@ Setting `MEMORY_DOCUMENT_CACHE_SIZE=4096` removed those repeated encodes.
 The cached 1,024-dimensional float64 rows use 8 KiB per vector before
 keys and object overhead. The server also needs memory for inference,
 ranking matrices and evidence. Larger caches do not shorten a cold fill.
+
+### Optional extractive reader
+
+For short English facts, try the reader when a question names a subject
+but paraphrases its attribute. This adds an approximately 473 MiB model
+download to the models installation. Set these variables before starting
+the local server.
+
+```powershell
+$env:MEMORY_LOCAL_EMBEDDING = "1"
+$env:MEMORY_LOCAL_RERANKER = "1"
+$env:MEMORY_RELEVANCE_FILTER = "reader"
+```
+
+Use `MEMORY_MODEL_CACHE` for the shared weights directory. Let the first
+start fetch the pinned RoBERTa weights before enabling offline operation.
+Set the filter back to `auto` to return to MiniLM only.
+
+The reader runs only after v2 rejects every candidate. It considers one
+explicitly named subject and at most eight short facts for it in the
+scoring window. If hiding the attribute still lets the model extract
+the value, it rejects that recovery. It can return one whole ledger fact.
+The `reader_recovered` search response field is present in reader mode and
+true only when the caller actually receives that fallback. Eligibility,
+the final ledger check and the token budget still apply.
+
+The reader shares `MEMORY_RERANK_CACHE_SIZE` with the existing score cache.
+Set it to 0 to disable both kinds of score reuse. Each reader entry stores
+the full and masked margins, never a permission or an evidence record.
+In the [paired study](../eval/RESULTS-reader.md) it recovered two new targets
+but also answered two previously empty negatives on historical cases.
+Leave the default in place when abstention or first-call latency matters.
 
 ## Imports and embeddings
 

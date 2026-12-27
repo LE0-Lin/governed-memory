@@ -8,6 +8,11 @@ with missing attributes, unknown subjects and removed evidence. Run
 `python -m eval.gate_audit` to inspect per-query rejection reasons and
 negative counterexamples from the stored scores.
 
+The [extractive reader study](../eval/RESULTS-reader.md) checks a separate
+answerability signal after v2 abstains. The reader recovered two targets
+on 40 new positives. Two earlier negative queries also received wrong
+answers. The reader remains opt-in.
+
 ## Recorded measurements
 
 The [PostgreSQL read study](../eval/RESULTS-temporal-reads.md) times the

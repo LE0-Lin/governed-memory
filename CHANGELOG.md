@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an optional [extractive reader](docs/usage.md#optional-extractive-reader)
+  for short facts after v2 abstains. Reuse its scores within the existing
+  cache limit. [Measurements and regressions](eval/RESULTS-reader.md)
+
 - Explain short-fact rejections with `RelevanceGate.rejection_reason` and
   [replay hard negatives](eval/RESULTS-gate-transfer.md) offline. No changes
   to the default gate, model weights or MCP responses.

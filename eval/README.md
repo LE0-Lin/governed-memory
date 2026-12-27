@@ -11,6 +11,10 @@ recorded interruption affecting one answer timer.
 [Short-fact relevance diagnostics](RESULTS-gate-transfer.md) cover two
 unsuccessful recovery rules and a threshold analysis on paired negatives.
 
+[Extractive answerability](RESULTS-reader.md) compares v2 against an
+independent reader with and without a predicate control. It includes
+fresh question pairs, process memory, repeated calls and regressions.
+
 ## Synthetic governance suite
 
 This is a small behavior suite for governance and temporal retrieval, not a conversational-memory benchmark or an LLM answer-accuracy evaluation. It contains 24 fictional project timelines from **8 template families**, with 192 evidence queries and 48 operation checks. Three variants of a family are correlated; counts are not independent scientific samples and no significance claim is made.
