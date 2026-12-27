@@ -1,8 +1,21 @@
-from sqlalchemy import create_engine, event, inspect, text
+import json
+
+from sqlalchemy import String, any_, bindparam, create_engine, event, func, inspect, select, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.pool import StaticPool
 
 from governed_memory.constraints import protect_history
 from governed_memory.models import Base
+
+
+def id_filter(session, column, ids):
+    """Keep large snapshot and dependency sets within driver bind limits."""
+    values = list(ids)
+    if len(values) <= 1024:
+        return column.in_(values)
+    if session.get_bind().dialect.name == "postgresql":
+        return column == any_(bindparam(None, values, type_=ARRAY(String)))
+    return column.in_(select(func.json_each(json.dumps(values)).table_valued("value").c.value))
 
 
 def create_db(url: str):
@@ -73,6 +86,13 @@ def initialize(engine):
                     """)
                     )
         elif engine.dialect.name == "postgresql":
+            conn.execute(
+                text("""
+                CREATE INDEX IF NOT EXISTS ix_fact_versions_time ON fact_versions
+                USING gist (tstzrange(valid_from, valid_until),
+                            tstzrange(system_from, system_until))
+            """)
+            )
             conn.execute(
                 text(f"""
                 CREATE OR REPLACE FUNCTION check_candidate_transition() RETURNS trigger AS $$

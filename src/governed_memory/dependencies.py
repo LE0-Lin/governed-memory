@@ -2,6 +2,7 @@
 
 from sqlalchemy import select
 
+from governed_memory.db import id_filter
 from governed_memory.errors import Conflict, Denied
 from governed_memory.evidence import approved_source_map, approved_sources
 from governed_memory.models import Candidate, FactVersion, MemoryDependency
@@ -32,7 +33,7 @@ def availability(session, candidate_ids, known_at, actor=None):
             select(MemoryDependency, FactVersion, Candidate)
             .join(FactVersion, FactVersion.id == MemoryDependency.parent_version_id)
             .join(Candidate, Candidate.id == FactVersion.candidate_id)
-            .where(MemoryDependency.candidate_id.in_(frontier))
+            .where(id_filter(session, MemoryDependency.candidate_id, frontier))
         ).all()
         loaded.update(frontier)
         frontier = set()

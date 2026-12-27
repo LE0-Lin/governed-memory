@@ -5,10 +5,11 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from governed_memory import dependencies, lineage
+from governed_memory.db import id_filter
 from governed_memory.errors import Conflict as Conflict
 from governed_memory.evidence import Evidence as Evidence
 from governed_memory.evidence import (
@@ -51,6 +52,12 @@ class Ledger:
         self, engine, clock: Callable[[], datetime] | None = None, policy=None, authorizer=None
     ):
         self.engine = engine
+        # Each authority check gets a fresh snapshot across all its SELECTs.
+        self._read_engine = (
+            engine.execution_options(isolation_level="REPEATABLE READ")
+            if engine.dialect.name == "postgresql"
+            else engine
+        )
         self.clock = clock or (lambda: datetime.now(UTC))
         self.policy = policy or BuiltinPolicy()
         self.authorizer = authorizer
@@ -636,39 +643,47 @@ class Ledger:
             instant(valid_at) if valid_at else now,
             instant(known_at) if known_at else now,
         )
-        with Session(self.engine) as s:
+        with Session(self._read_engine) as s:
             actor = self.authenticate(s, token, project)
-            query = (
-                select(FactVersion, Candidate, Source)
-                .join(
-                    Candidate,
-                    Candidate.id == FactVersion.candidate_id,
+            if self.engine.dialect.name == "postgresql":
+                intervals = (
+                    func.tstzrange(FactVersion.valid_from, FactVersion.valid_until).op("@>")(valid),
+                    func.tstzrange(FactVersion.system_from, FactVersion.system_until).op("@>")(
+                        known
+                    ),
                 )
-                .join(Source, Source.id == FactVersion.source_id)
-                .where(
-                    FactVersion.project == project,
+            else:
+                intervals = (
                     FactVersion.valid_from <= valid,
                     or_(FactVersion.valid_until.is_(None), FactVersion.valid_until > valid),
                     FactVersion.system_from <= known,
                     or_(FactVersion.system_until.is_(None), FactVersion.system_until > known),
+                )
+            query = (
+                select(FactVersion, Candidate)
+                .join(Candidate, Candidate.id == FactVersion.candidate_id)
+                .where(
+                    FactVersion.project == project,
+                    *intervals,
                     Candidate.state.in_(("active", "superseded")),
                     Candidate.proposed_at <= known,
                 )
             )
             if memory_ids is not None:
-                query = query.where(FactVersion.id.in_(memory_ids))
-            rows = s.execute(query).all()
-            source_map = approved_source_map(s, [c for _, c, _ in rows], known, actor)
-            dependency_map = dependencies.availability(s, [c.id for _, c, _ in rows], known, actor)
+                query = query.where(id_filter(s, FactVersion.id, memory_ids))
             result = []
-            for version, candidate, _ in rows:
-                sources = source_map.get(candidate.id, [])
-                if not sources or not dependency_map[candidate.id]:
-                    continue
-                item = make_evidence(version, candidate, sources)
-                if item.system_until is not None and item.system_until > known:
-                    item = replace(item, system_until=None)
-                result.append(item)
+            for rows in s.execute(query.execution_options(yield_per=1024)).partitions():
+                candidates = [candidate for _, candidate in rows]
+                source_map = approved_source_map(s, candidates, known, actor)
+                eligible = dependencies.availability(s, [c.id for c in candidates], known, actor)
+                for version, candidate in rows:
+                    sources = source_map.get(candidate.id)
+                    if not sources or not eligible[candidate.id]:
+                        continue
+                    item = make_evidence(version, candidate, sources)
+                    if item.system_until is not None and item.system_until > known:
+                        item = replace(item, system_until=None)
+                    result.append(item)
             return result
 
     def explain(self, token: str, project: str, memory_id: str) -> dict:

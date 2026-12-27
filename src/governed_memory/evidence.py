@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 
+from governed_memory.db import id_filter
 from governed_memory.models import Candidate, Source, SourceSupport
 
 
@@ -57,20 +59,23 @@ def approved_source_map(session, candidates, known_at, actor=None):
     primary = {
         source.id: source
         for source in session.scalars(
-            select(Source).where(Source.id.in_({c.source_id for c in parents.values()}))
+            select(Source)
+            .options(defer(Source.body))
+            .where(id_filter(session, Source.id, {c.source_id for c in parents.values()}))
         )
     }
     rows = [(c.id, c, primary[c.source_id]) for c in parents.values()]
     rows.extend(
         session.execute(
             select(SourceSupport.candidate_id, Candidate, Source)
+            .options(defer(Source.body))
             .join(
                 Source,
                 Source.id == Candidate.source_id,
             )
             .join(SourceSupport, SourceSupport.evidence_candidate_id == Candidate.id)
             .where(
-                SourceSupport.candidate_id.in_(parents),
+                id_filter(session, SourceSupport.candidate_id, parents),
                 SourceSupport.approved_at <= known_at,
             )
             .order_by(SourceSupport.approved_at, SourceSupport.id)
