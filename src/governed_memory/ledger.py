@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -264,19 +265,20 @@ class Ledger:
         }
 
     def _event(self, s, candidate, actor, action, reason):
-        event_id, now = str(uuid4()), instant(self.clock())
-        s.add(
-            GovernanceEvent(
-                id=event_id,
-                candidate_id=candidate.id,
-                actor=actor,
-                action=action,
-                revision=candidate.revision,
-                occurred_at=now,
-                reason=reason,
-            )
+        audit = self._audit(candidate, actor, action, reason)
+        s.add(audit)
+        lineage.record(s, candidate, action, audit.id, audit.occurred_at)
+
+    def _audit(self, candidate, actor, action, reason):
+        return GovernanceEvent(
+            id=str(uuid4()),
+            candidate_id=candidate.id,
+            actor=actor,
+            action=action,
+            revision=candidate.revision,
+            occurred_at=instant(self.clock()),
+            reason=reason,
         )
-        lineage.record(s, candidate, action, event_id, now)
 
     @staticmethod
     def _queue(s, version):
@@ -480,22 +482,31 @@ class Ledger:
             )
 
     def _queue_candidates(self, session, candidate_ids, *, bump_heads=False):
-        versions = list(
-            session.scalars(
-                select(FactVersion).where(
-                    id_filter(session, FactVersion.candidate_id, candidate_ids)
-                )
+        versions = session.execute(
+            select(FactVersion.id, FactVersion.fact_id).where(
+                id_filter(session, FactVersion.candidate_id, candidate_ids)
             )
-        )
-        if bump_heads and versions:
+        ).all()
+        if not versions:
+            return
+        if bump_heads:
             session.execute(
                 update(FactHead)
                 .where(id_filter(session, FactHead.fact_id, {v.fact_id for v in versions}))
                 .values(revision=FactHead.revision + 1)
             )
-        # Reviews also lock the fact head before the outbox. Keep that order on withdrawal.
-        for version in versions:
-            self._queue(session, version)
+        ids = {v.id for v in versions}
+        changed = session.execute(
+            update(ProjectionJob)
+            .where(id_filter(session, ProjectionJob.id, ids))
+            .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
+            .execution_options(synchronize_session=False)
+        )
+        if changed.rowcount != len(ids):
+            existing = session.scalars(
+                select(ProjectionJob.id).where(id_filter(session, ProjectionJob.id, ids))
+            )
+            session.add_all(ProjectionJob(id=key) for key in ids.difference(existing))
 
     def _invalidate_dependents(
         self,
@@ -559,26 +570,66 @@ class Ledger:
             frontier = children
         if replacement_id in affected:
             raise Conflict("correction would invalidate its own evidence")
-        invalidated = 0
-        for identifier in sorted(affected):
-            child = session.get(Candidate, identifier)
-            if child.state not in {"proposed", "active", "superseded"}:
-                continue
-            target = "rejected" if child.state == "proposed" else "revoked"
-            self._set_state(session, child, target, child.revision, child.protected)
-            self._event(
-                session, child, actor.id, target, "dependency changed; review a new derivation"
+        if not affected:
+            return 0
+        children = self._transition_dependents(session, affected)
+        if not children:
+            return 0
+        changes = [
+            (
+                child,
+                self._audit(
+                    child, actor.id, child.state, "dependency changed; review a new derivation"
+                ),
             )
-            supports = list(
-                session.scalars(
-                    select(SourceSupport.candidate_id).where(
-                        SourceSupport.evidence_candidate_id == child.id
+            for child in children
+        ]
+        session.add_all(audit for _, audit in changes)
+        lineage.record_cascade(session, changes)
+        supports = dict(
+            session.execute(
+                select(SourceSupport.evidence_candidate_id, SourceSupport.candidate_id).where(
+                    id_filter(
+                        session, SourceSupport.evidence_candidate_id, [c.id for c in children]
                     )
                 )
-            )
-            self._queue_candidates(session, [child.id, *supports], bump_heads=True)
-            invalidated += 1
-        return invalidated
+            ).all()
+        )
+        # Each child used to bump its fact head once, including when a
+        # supporting assertion and its target both lost their inputs.
+        seen, batches = Counter(), defaultdict(list)
+        for child in children:
+            group = batches[seen[child.fact_id]]
+            seen[child.fact_id] += 1
+            group.append(child.id)
+            if child.id in supports:
+                group.append(supports[child.id])
+        for group in batches.values():
+            self._queue_candidates(session, group, bump_heads=True)
+        return len(children)
+
+    def _transition_dependents(self, session, affected):
+        eligible = (
+            id_filter(session, Candidate.id, affected),
+            Candidate.state.in_(("proposed", "active", "superseded")),
+        )
+        if self.engine.dialect.name == "postgresql":
+            # The exclusive project lock covers discovery and this update.
+            return session.scalars(
+                update(Candidate)
+                .where(*eligible)
+                .values(
+                    state=case((Candidate.state == "proposed", "rejected"), else_="revoked"),
+                    revision=Candidate.revision + 1,
+                )
+                .returning(Candidate)
+                .execution_options(populate_existing=True, synchronize_session=False)
+            ).all()
+        children = session.scalars(select(Candidate).where(*eligible)).all()
+        for child in children:
+            target = "rejected" if child.state == "proposed" else "revoked"
+            self._set_state(session, child, target, child.revision, child.protected)
+        return children
 
     @staticmethod
     def _is_protected(session, fact_id):

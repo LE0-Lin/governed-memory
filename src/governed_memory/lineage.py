@@ -1,9 +1,12 @@
 """Transactional OpenLineage outbox. Network failures never roll back approved memory."""
 
+from collections import defaultdict
+
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from governed_memory.db import id_filter
 from governed_memory.models import (
     FactVersion,
     LineageDelivery,
@@ -33,13 +36,55 @@ def dataset(project, kind, identifier, *, action=None):
 
 
 def record(session, candidate, action, event_id, now, *, version=None, extra_inputs=()):
-    inputs = [dataset(candidate.project, "source", candidate.source_id)]
-    inputs.extend(
-        dataset(candidate.project, "snapshot", edge.parent_version_id)
-        for edge in session.scalars(
-            select(MemoryDependency).where(MemoryDependency.candidate_id == candidate.id)
+    parents = session.scalars(
+        select(MemoryDependency.parent_version_id).where(
+            MemoryDependency.candidate_id == candidate.id
         )
     )
+    snapshots = (
+        session.scalars(select(FactVersion.id).where(FactVersion.candidate_id == candidate.id))
+        if action == "revoked"
+        else ()
+    )
+    session.add(_event(candidate, action, event_id, now, parents, snapshots, version, extra_inputs))
+    session.flush()
+    session.add(LineageDelivery(id=event_id, completed=False, attempts=0))
+
+
+def record_cascade(session, changes):
+    parents, snapshots = defaultdict(list), defaultdict(list)
+    ids = [child.id for child, _ in changes]
+    for key, parent in session.execute(
+        select(MemoryDependency.candidate_id, MemoryDependency.parent_version_id).where(
+            id_filter(session, MemoryDependency.candidate_id, ids)
+        )
+    ):
+        parents[key].append(parent)
+    for key, snapshot in session.execute(
+        select(FactVersion.candidate_id, FactVersion.id).where(
+            id_filter(session, FactVersion.candidate_id, ids)
+        )
+    ):
+        snapshots[key].append(snapshot)
+    for child, audit in changes:
+        session.add(
+            _event(
+                child,
+                audit.action,
+                audit.id,
+                audit.occurred_at,
+                parents[child.id],
+                snapshots[child.id],
+            )
+        )
+    # Deliveries reference the immutable event rows.
+    session.flush()
+    session.add_all(LineageDelivery(id=audit.id) for _, audit in changes)
+
+
+def _event(candidate, action, event_id, now, parents, snapshots, version=None, extra_inputs=()):
+    inputs = [dataset(candidate.project, "source", candidate.source_id)]
+    inputs.extend(dataset(candidate.project, "snapshot", parent) for parent in parents)
     inputs.extend(extra_inputs)
     lifecycle = "CREATE" if version else "ALTER"
     if action in {"revoked", "rejected", "snapshot_superseded"}:
@@ -54,9 +99,7 @@ def record(session, candidate, action, event_id, now, *, version=None, extra_inp
     if action == "revoked":
         outputs.extend(
             dataset(candidate.project, "snapshot", identifier, action="DROP")
-            for identifier in session.scalars(
-                select(FactVersion.id).where(FactVersion.candidate_id == candidate.id)
-            )
+            for identifier in snapshots
         )
     payload = {
         "eventType": "COMPLETE",
@@ -68,9 +111,7 @@ def record(session, candidate, action, event_id, now, *, version=None, extra_inp
         "inputs": inputs,
         "outputs": outputs,
     }
-    session.add(LineageEvent(id=event_id, project=candidate.project, payload=payload))
-    session.flush()
-    session.add(LineageDelivery(id=event_id, completed=False, attempts=0))
+    return LineageEvent(id=event_id, project=candidate.project, payload=payload)
 
 
 def record_source_withdrawal(session, source, event_id, now):
