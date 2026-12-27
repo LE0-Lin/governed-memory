@@ -119,3 +119,39 @@ def test_late_cascade_failure_rolls_back_every_descendant(context, monkeypatch):
             approve(context, correction)
     assert state() == before
     assert approve(context, correction)["state"] == "active"
+
+
+def test_rebuild_keeps_attempt_counts_and_restores_missing_jobs(context):
+    ledger, _, tokens = context
+    root = approve(context, propose(context))
+    approve(context, derive(context, root))
+    (existing, generation), (missing, _) = ledger.pending()
+    ledger.mark_projection(existing.id, generation, "offline")
+    with Session(ledger.engine) as session, session.begin():
+        session.delete(session.get(ProjectionJob, missing.id))
+    ledger.requeue(tokens["admin"], "demo")
+    with Session(ledger.engine) as session:
+        old = session.get(ProjectionJob, existing.id)
+        new = session.get(ProjectionJob, missing.id)
+        assert (old.generation, old.attempts, old.error, old.completed) == (
+            generation + 1,
+            1,
+            None,
+            False,
+        )
+        assert (new.generation, new.attempts, new.completed) == (0, 0, False)
+
+
+@pytest.mark.integration
+def test_postgres_cascade_crosses_array_parameter_boundary(engine, monkeypatch):
+    if engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL array parameters")
+    from eval import approval_cost as study
+
+    # Use the single warm-up graph without running the performance experiment.
+    monkeypatch.setattr(study, "SIZE", 0)
+    monkeypatch.setitem(study.SHAPES, "large", 1025)
+    tokens, keys, data = study.seed(engine, "large", 1)
+    ledger = study.Ledger(engine, lambda: study.NOW)
+    ledger.decide(tokens[0], study.PROJECT, keys[0], "approve", 0, reason="large", expected_head=1)
+    study.verify(engine, data)
