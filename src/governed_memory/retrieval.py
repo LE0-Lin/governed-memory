@@ -71,6 +71,7 @@ class Retriever:
         rerank_cache=None,
         min_relevance_score=None,
         relevance_policy=None,
+        reader=None,
     ):
         self.ledger, self.graph = ledger, graph
         self.embedder = embedder or getattr(graph, "embedder", None) or HashEmbedder()
@@ -98,6 +99,7 @@ class Retriever:
         self.rerank_cache = rerank_cache
         self.min_relevance_score = min_relevance_score
         self.relevance_policy = relevance_policy
+        self.reader = reader
         self.ranking_backend = "rust" if kernels(ranking_backend) else "python"
         self.budget = EvidenceBudget()
         self.encoding = self.budget.encoding
@@ -254,6 +256,8 @@ class Retriever:
                             ),
                         )
                     ]
+                    if not ranked and self.reader is not None:
+                        ranked = await self.reader.recover(query, candidates, policy)
                 else:
                     ranked = [
                         item

@@ -1,0 +1,110 @@
+"""Optional extractive QA over already eligible short facts."""
+
+import asyncio
+import re
+
+import numpy as np
+
+from governed_memory.local_models import runtime
+
+MODEL = "deepset/roberta-base-squad2"
+REVISION = "adc3b06f79f797d1c575d5479d6f5efe54a9e3b4"
+
+
+def named_facts(query, items, policy):
+    matches = {}
+    for item in items:
+        if policy.is_structured_fact(item):
+            name = item.subject.casefold()
+            if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", query.casefold()):
+                matches.setdefault(name, []).append(item)
+    if not matches:
+        return []
+    name = max(matches, key=len)
+    if any(other not in name for other in matches) or len(matches[name]) > 8:
+        return []
+    return matches[name]
+
+
+def span_margin(start, end, offsets, context, lo, hi):
+    """Score the best ordered context span against CLS, without forcing a value answer."""
+    idx = np.flatnonzero(context)
+    if not len(idx):
+        return None
+    # For each possible end use the highest start logit up to that position.
+    right = int(np.argmax(np.maximum.accumulate(start[idx]) + end[idx]))
+    left = int(np.argmax(start[idx[: right + 1]]))
+    a, b = idx[left], idx[right]
+    if not lo <= offsets[a][0] < offsets[b][1] <= hi:
+        return None
+    return float(start[a] + end[b] - start[0] - end[0])
+
+
+class AnswerabilityReader:
+    def __init__(self, cache_dir, *, margin, contrast):
+        from transformers import AutoModelForQuestionAnswering, AutoTokenizer
+
+        self.torch, _ = runtime()
+        config = dict(revision=REVISION, cache_dir=cache_dir, trust_remote_code=False, token=False)
+        self.tokenizer = AutoTokenizer.from_pretrained(MODEL, **config)
+        self.model = AutoModelForQuestionAnswering.from_pretrained(
+            MODEL, use_safetensors=True, **config
+        ).eval()
+        self.margin = margin
+        self.contrast = contrast
+
+    def _predict(self, query, items):
+        texts, bounds = [], []
+        for item in items:
+            for predicate in [item.predicate, "setting"] if self.contrast else [item.predicate]:
+                prefix = f"The {predicate} of {item.subject} is "
+                texts.append(prefix + item.value + ".")
+                bounds.append((len(prefix), len(prefix) + len(item.value)))
+        tokens = self.tokenizer(
+            [query] * len(texts),
+            texts,
+            padding=True,
+            return_offsets_mapping=True,
+            truncation=True,
+            max_length=512,
+            return_tensors="pt",
+        )
+        offsets = tokens.pop("offset_mapping").numpy()
+        with self.torch.inference_mode():
+            outputs = self.model(**tokens)
+        scores = []
+        for i, (lo, hi) in enumerate(bounds):
+            context = np.array(tokens.sequence_ids(i)) == 1
+            if not context.any() or offsets[i, context, -1].max() < hi:
+                scores.append(None)
+                continue
+            scores.append(
+                span_margin(
+                    outputs.start_logits[i].numpy(),
+                    outputs.end_logits[i].numpy(),
+                    offsets[i],
+                    context,
+                    lo,
+                    hi,
+                )
+            )
+        if self.contrast:
+            return list(zip(items, scores[::2], scores[1::2], strict=True))
+        return [(item, value, None) for item, value in zip(items, scores, strict=True)]
+
+    async def margins(self, query, items):
+        return await asyncio.to_thread(self._predict, query, items)
+
+    async def recover(self, query, items, policy):
+        facts = named_facts(query, items, policy)
+        if not facts:
+            return []
+        scores = await self.margins(query, facts)
+        accepted = [
+            (score, item)
+            for item, score, control in scores
+            if score is not None and score >= self.margin and (control is None or control <= 0)
+        ]
+        if not accepted:
+            return []
+        return [min(accepted, key=lambda pair: (-pair[0], pair[1].id))[1]]
