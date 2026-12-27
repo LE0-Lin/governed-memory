@@ -1,0 +1,182 @@
+[
+  {
+    "subject": "Acorn",
+    "predicate": "cold start deadline",
+    "value": "35 seconds",
+    "neighbor": "shutdown grace period=10 seconds",
+    "alternative": "90 seconds",
+    "positive": [
+      "How long can Acorn take to start from cold?",
+      "When does Acorn give up on a fresh launch?"
+    ],
+    "negative": [
+      "How long can a warm restart take in Acorn?",
+      "How much time does Acorn need to download an image?"
+    ]
+  },
+  {
+    "subject": "Gannet",
+    "predicate": "malware scanner",
+    "value": "ClamAV",
+    "neighbor": "spam classifier=Rspamd",
+    "alternative": "Sophos",
+    "positive": [
+      "What checks Gannet uploads for viruses?",
+      "Which antivirus does Gannet run?"
+    ],
+    "negative": [
+      "Who maintains the virus signatures for Gannet?",
+      "Which scanner version is Gannet running?"
+    ]
+  },
+  {
+    "subject": "Lazuli",
+    "predicate": "default page length",
+    "value": "40 rows",
+    "neighbor": "maximum page length=200 rows",
+    "alternative": "25 rows",
+    "positive": [
+      "How many rows does Lazuli return if I omit the limit?",
+      "What is the usual number of entries per Lazuli page?"
+    ],
+    "negative": [
+      "How many pages does Lazuli allow in one export?",
+      "What is the smallest page that Lazuli allows?"
+    ]
+  },
+  {
+    "subject": "Caraway",
+    "predicate": "cold storage region",
+    "value": "us-west-2",
+    "neighbor": "primary compute region=us-east-1",
+    "alternative": "eu-central-1",
+    "positive": [
+      "Where does Caraway keep infrequently accessed data?",
+      "Which region hosts Caraway cold storage?"
+    ],
+    "negative": [
+      "Which availability zone is Caraway cold storage in?",
+      "Which region receives Caraway access logs?"
+    ]
+  },
+  {
+    "subject": "Koi",
+    "predicate": "code coverage floor",
+    "value": "85 percent",
+    "neighbor": "branch coverage target=75 percent",
+    "alternative": "60 percent",
+    "positive": [
+      "What is the least code coverage Koi accepts?",
+      "How much of the Koi code must tests exercise?"
+    ],
+    "negative": [
+      "What percentage of Koi tests may fail?",
+      "How much code coverage does Koi currently achieve?"
+    ]
+  },
+  {
+    "subject": "Brass",
+    "predicate": "metrics transport",
+    "value": "gRPC",
+    "neighbor": "metrics encoding=Protobuf",
+    "alternative": "HTTP",
+    "positive": [
+      "How does Brass ship measurements over the network?",
+      "What protocol carries Brass metrics?"
+    ],
+    "negative": [
+      "Which transport does Brass use for traces?",
+      "Which port accepts metrics for Brass?"
+    ]
+  },
+  {
+    "subject": "Lapwing",
+    "predicate": "leader election mechanism",
+    "value": "Raft",
+    "neighbor": "membership discovery=DNS",
+    "alternative": "Paxos",
+    "positive": [
+      "How does Lapwing pick its leader?",
+      "What algorithm elects the primary in Lapwing?"
+    ],
+    "negative": [
+      "How long can Lapwing take to elect a leader?",
+      "Who is the current Lapwing leader?"
+    ]
+  },
+  {
+    "subject": "Sorrel",
+    "predicate": "error budget window",
+    "value": "28 days",
+    "neighbor": "alert evaluation window=5 minutes",
+    "alternative": "30 days",
+    "positive": [
+      "Over what period is Sorrel's error budget calculated?",
+      "How far back does Sorrel look when counting allowable failures?"
+    ],
+    "negative": [
+      "How much error budget does Sorrel have left?",
+      "When was Sorrel's error budget last reset?"
+    ]
+  },
+  {
+    "subject": "Terra",
+    "predicate": "build output bucket",
+    "value": "release-drop",
+    "neighbor": "input bucket=raw-assets",
+    "alternative": "nightly-drop",
+    "positive": [
+      "Where do finished Terra builds land?",
+      "Which bucket receives artifacts from Terra?"
+    ],
+    "negative": [
+      "Who can write to the build output bucket of Terra?",
+      "Which bucket holds Terra test reports?"
+    ]
+  },
+  {
+    "subject": "Sedge",
+    "predicate": "migration reviewer",
+    "value": "schema team",
+    "neighbor": "release reviewer=operations team",
+    "alternative": "database team",
+    "positive": [
+      "Who checks Sedge schema changes?",
+      "Who reviews Sedge migrations?"
+    ],
+    "negative": [
+      "Who runs Sedge migrations?",
+      "Which individual is the lead migration reviewer for Sedge?"
+    ]
+  },
+  {
+    "subject": "Mallow",
+    "predicate": "worker memory ceiling",
+    "value": "2 GiB",
+    "neighbor": "worker memory request=512 MiB",
+    "alternative": "1 GiB",
+    "positive": [
+      "How much RAM can a Mallow worker use at most?",
+      "What's the upper memory bound per Mallow worker?"
+    ],
+    "negative": [
+      "How much memory does a Mallow scheduler need?",
+      "How much memory is a Mallow worker using now?"
+    ]
+  },
+  {
+    "subject": "Beryl",
+    "predicate": "token refresh endpoint",
+    "value": "/auth/renew",
+    "neighbor": "token issuance endpoint=/auth/create",
+    "alternative": "/token/refresh",
+    "positive": [
+      "Where should I send a Beryl token to renew it?",
+      "What path refreshes credentials in Beryl?"
+    ],
+    "negative": [
+      "Which endpoint revokes Beryl tokens?",
+      "What HTTP method does the Beryl refresh endpoint accept?"
+    ]
+  }
+]
