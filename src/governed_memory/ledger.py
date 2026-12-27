@@ -452,10 +452,28 @@ class Ledger:
             self._queue(session, version)
 
     def _invalidate_dependents(
-        self, session, parents, actor, now, *, source_id=None, support_id=None
+        self,
+        session,
+        parents,
+        actor,
+        now,
+        *,
+        closed_snapshots=None,
+        source_id=None,
+        support_id=None,
     ):
-        """Conservative transitive invalidation, in the originating governance transaction."""
+        """Find direct losses of evidence, then invalidate their full downstream closure."""
         affected, frontier = set(), set(parents)
+        if closed_snapshots:
+            # An earlier correction may have left several live slices of one approval.
+            # Only children bound to the exact snapshots closed now lose their input.
+            affected.update(
+                session.scalars(
+                    select(MemoryDependency.candidate_id).where(
+                        MemoryDependency.parent_version_id.in_(closed_snapshots)
+                    )
+                )
+            )
         if source_id:
             affected.update(
                 session.scalars(
@@ -603,7 +621,10 @@ class Ledger:
                 prior.state = "superseded"
                 prior.revision += 1
                 self._event(session, prior, actor.id, "superseded", f"replaced by {candidate.id}")
-            self._invalidate_dependents(session, [prior.id], actor, now)
+        if current:
+            self._invalidate_dependents(
+                session, [], actor, now, closed_snapshots=[old.id for old in current]
+            )
         self._insert_version(session, candidate, candidate.valid_from, candidate.valid_until, now)
 
     def visible(

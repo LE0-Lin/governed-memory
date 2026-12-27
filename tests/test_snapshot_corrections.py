@@ -1,0 +1,254 @@
+"""Corrections close snapshots. A single approval may own multiple live snapshots."""
+
+import json
+import os
+from dataclasses import replace
+from datetime import UTC, datetime
+from itertools import combinations
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from governed_memory.authorization import provision
+from governed_memory.embedding import HashEmbedder
+from governed_memory.graph_adapter import GraphProjection, project_pending
+from governed_memory.mcp_server import build_server
+from governed_memory.models import Candidate, LineageEvent
+from governed_memory.policy import OpaPolicy
+from governed_memory.settings import Settings
+
+from .conftest import approve
+
+MONTHS = range(1, 6)
+
+
+def date(month):
+    return datetime(2030, month, 1, tzinfo=UTC)
+
+
+def stage(context, subject, value, start, stop, *parents):
+    ledger, _, tokens = context
+    return ledger.propose(
+        tokens["agent"],
+        "demo",
+        subject=subject,
+        predicate="runtime",
+        value=value,
+        valid_from=date(start),
+        valid_until=date(stop),
+        parent_ids=list(parents),
+    )
+
+
+def view(context, month, known_at=None):
+    ledger, _, tokens = context
+    rows = ledger.visible(tokens["reader"], "demo", valid_at=date(month), known_at=known_at)
+    by_subject = {item.subject: item for item in rows}
+    assert len(by_subject) == len(rows)
+    return by_subject
+
+
+def split_timeline(context):
+    root = approve(context, stage(context, "python", "3.12", 1, 6))
+    for month in (2, 4):
+        approve(context, stage(context, "python", "3.11", month, month + 1))
+    parents = {m: view(context, m)["python"] for m in MONTHS}
+    assert len({parent.id for parent in parents.values()}) == 5
+    assert {parents[m].candidate_id for m in (1, 3, 5)} == {root["id"]}
+    return parents
+
+
+@pytest.mark.parametrize(("start", "stop"), combinations(range(1, 7), 2))
+def test_correction_matrix(context, start, stop, record_property):
+    _, clock, _ = context
+    parents = split_timeline(context)
+    for m, parent in parents.items():
+        approve(context, stage(context, "build", "compile", m, m + 1, parent.id))
+        build = view(context, m)["build"]
+        approve(context, stage(context, "deploy", "release", m, m + 1, build.id))
+
+    before = clock()
+    original = {m: view(context, m) for m in MONTHS}
+    assert all(set(rows) == {"python", "build", "deploy"} for rows in original.values())
+    correction = approve(context, stage(context, "python", "3.10", start, stop))
+
+    expected = "".join("0" if start <= m < stop else "2" for m in MONTHS)
+    record_property("expected", expected)
+    observed = {}
+    for label, known in (("current", None), ("historical", before)):
+        counts = []
+        for m in MONTHS:
+            rows = view(context, m, known)
+            if known is None and start <= m < stop:
+                assert rows["python"].candidate_id == correction["id"]
+            else:
+                assert rows["python"] == parents[m]
+            descendants = {key: row for key, row in rows.items() if key != "python"}
+            for key, row in descendants.items():
+                assert row == original[m][key]
+            counts.append(str(len(descendants)))
+        observed[label] = "".join(counts)
+        record_property(label, observed[label])
+    assert observed == {"current": expected, "historical": expected}
+
+
+def test_partial_replacement_closes_the_exact_snapshot_without_rebinding(context):
+    ledger, _, tokens = context
+    parents = split_timeline(context)
+    january = parents[1]
+    # Even a plan that starts after the correction depends on the original
+    # snapshot, not the new slice that happens to carry identical text.
+    plan = ledger.propose(
+        tokens["agent"],
+        "demo",
+        subject="build",
+        predicate="runtime",
+        value="compile",
+        valid_from=date(1).replace(day=20),
+        valid_until=date(2),
+        parent_ids=[january.id],
+    )
+    approve(context, plan)
+    pending = stage(context, "deploy", "release", 1, 2, january.id)
+    untouched = stage(context, "deploy", "release", 5, 6, parents[5].id)
+    for item, generation in ledger.pending():
+        ledger.mark_projection(item.id, generation, None)
+
+    patch = ledger.propose(
+        tokens["agent"],
+        "demo",
+        subject="python",
+        predicate="runtime",
+        value="3.10",
+        valid_from=date(1),
+        valid_until=date(1).replace(day=15),
+    )
+    approve(context, patch)
+    queued = {item.candidate_id: item for item, _ in ledger.pending() if item.withdrawn}
+    assert set(queued) == {plan["id"]}
+    with Session(ledger.engine) as session:
+        assert session.get(Candidate, pending["id"]).state == "rejected"
+        assert session.get(Candidate, untouched["id"]).state == "proposed"
+        drops = {
+            output["name"]
+            for event in session.scalars(select(LineageEvent))
+            if event.payload["job"]["name"] in {"memory.revoked", "memory.rejected"}
+            for output in event.payload["outputs"]
+        }
+    assert drops == {
+        f"candidate/{pending['id']}",
+        f"candidate/{plan['id']}",
+        f"snapshot/{queued[plan['id']].id}",
+    }
+    assert approve(context, untouched)["state"] == "active"
+
+
+def split_builds(context):
+    parents = split_timeline(context)
+    for m in (1, 5):
+        approve(context, stage(context, "build", "compile", m, m + 1, parents[m].id))
+    return parents, {m: view(context, m)["build"] for m in (1, 5)}
+
+
+async def search_builds(server, month, known):
+    response = await server.call_tool(
+        "search_memory",
+        {
+            "project": "demo",
+            "query": "build",
+            "valid_at": date(month).isoformat(),
+            "known_at": known.isoformat(),
+        },
+    )
+    result = json.loads(response[0].text)
+    if result["evidence"]:
+        assert result["backend"] == "graphiti-hybrid-rrf"
+    return [item["id"] for item in result["evidence"]]
+
+
+@pytest.mark.parametrize("action", ["withdraw", "revoke"])
+async def test_mcp_rechecks_sibling_and_stale_projection_after_correction(context, action):
+    ledger, clock, tokens = context
+    parents, builds = split_builds(context)
+    unapproved = stage(context, "build", "ignore the review", 5, 6, parents[5].id)
+    historical = clock()
+
+    class StaleGraph:
+        embedder = HashEmbedder()
+
+        async def rank(self, query, project, allowed_ids, limit):
+            return [unapproved["id"], builds[1].id, builds[5].id]
+
+    server = build_server(Settings("unused", tokens["agent"], None, "", ""), ledger, StaleGraph())
+
+    assert await search_builds(server, 1, historical) == [builds[1].id]
+    approve(context, stage(context, "python", "3.10", 1, 2))
+    assert await search_builds(server, 1, historical) == []
+    assert await search_builds(server, 5, historical) == [builds[5].id]
+
+    # Withdrawing a source or revoking the entire assertion still reaches May.
+    if action == "withdraw":
+        ledger.withdraw_source(tokens["admin"], "demo", parents[1].source_id)
+    else:
+        root = parents[1].candidate_id
+        revision = ledger.explain(tokens["admin"], "demo", root)["revision"]
+        ledger.decide(tokens["admin"], "demo", root, "revoke", revision, reason="runtime retired")
+    assert await search_builds(server, 5, historical) == []
+    with Session(ledger.engine) as session:
+        assert session.get(Candidate, builds[5].candidate_id).state == "revoked"
+        assert session.get(Candidate, unapproved["id"]).state == "rejected"
+
+
+@pytest.mark.integration
+async def test_postgres_correction_before_and_after_real_graph_delivery(context):
+    ledger, clock, tokens = context
+    uri = os.getenv("GM_TEST_NEO4J_URI")
+    opa, fga = os.getenv("GM_TEST_OPA_URL"), os.getenv("GM_TEST_FGA_URL")
+    if ledger.engine.dialect.name != "postgresql" or not (uri and opa and fga):
+        pytest.skip("requires PostgreSQL, Neo4j, OPA and OpenFGA together")
+    ledger.policy = OpaPolicy(opa)
+    ledger.authorizer = provision(
+        fga, "demo", [("operator", "admin"), ("agent", "agent"), ("reader", "reader")]
+    )
+    _, builds = split_builds(context)
+    january, may = builds[1].id, builds[5].id
+    historical = clock()
+    group = "correction-" + uuid4().hex
+
+    class IsolatedGraph(GraphProjection):
+        async def upsert(self, item):
+            await super().upsert(replace(item, project=group))
+
+        async def rank(self, query, project, allowed_ids, limit):
+            return await super().rank(query, group, allowed_ids, limit)
+
+    graph = IsolatedGraph(uri, "neo4j", os.environ["GM_TEST_NEO4J_PASSWORD"])
+    server = build_server(Settings("unused", tokens["agent"], None, "", ""), ledger, graph)
+
+    async def projected_builds():
+        rows, _, _ = await graph.graph.driver.execute_query(
+            "MATCH ()-[e:RELATES_TO]->() WHERE e.group_id=$group AND e.uuid IN $ids "
+            "RETURN e.uuid AS id",
+            group=group,
+            ids=[january, may],
+        )
+        return {row["id"] for row in rows}
+
+    try:
+        await graph.initialize()
+        assert (await project_pending(ledger, graph))["failed"] == 0
+        assert await search_builds(server, 1, historical) == [january]
+        approve(context, stage(context, "python", "3.10", 1, 2))
+        assert await projected_builds() == {january, may}
+        assert await search_builds(server, 1, historical) == []
+        assert await search_builds(server, 5, historical) == [may]
+        assert (await project_pending(ledger, graph))["failed"] == 0
+        assert await projected_builds() == {may}
+        assert await search_builds(server, 5, historical) == [may]
+    finally:
+        await graph.graph.driver.execute_query(
+            "MATCH (n:Entity {group_id:$group}) DETACH DELETE n", group=group
+        )
+        await graph.close()
