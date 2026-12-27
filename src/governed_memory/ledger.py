@@ -65,18 +65,24 @@ class Ledger:
     def authenticate(self, session, token, project, roles=()):
         return authenticate(session, token, project, roles, authorizer=self.authorizer)
 
-    def _lock_project(self, session, project):
-        # One project lock orders DAG edits, approvals and cascades before fact/outbox locks.
+    def _lock_project(self, session, project, *, shared=False):
+        # Decisions read candidates only after taking the exclusive project lock.
+        # Only single-source staging can share it.
         if self.engine.dialect.name == "postgresql":
             key = int.from_bytes(
                 hashlib.sha256(f"project:{project}".encode()).digest()[:8], "big", signed=True
             )
-            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+            statement = (
+                "SELECT pg_advisory_xact_lock_shared(:key)"
+                if shared
+                else "SELECT pg_advisory_xact_lock(:key)"
+            )
+            session.execute(text(statement), {"key": key})
 
-    def _writer(self, session, token, project, roles):
+    def _writer(self, session, token, project, roles, *, shared=False):
         # A queued writer may lose its grant. Check after the wait, then hold
         # the grant against deletion until this transaction commits.
-        self._lock_project(session, project)
+        self._lock_project(session, project, shared=shared)
         return authenticate(
             session, token, project, roles, authorizer=self.authorizer, lock_grant=True
         )
@@ -119,9 +125,15 @@ class Ledger:
     def propose_many(self, token: str, project: str, proposals: list[dict]) -> list[dict]:
         """Stage all proposals in one transaction; any failure rolls back the batch."""
         with Session(self.engine) as session, session.begin():
-            actor = self._writer(session, token, project, ("agent", "approver", "admin"))
+            # Multi-source batches keep exclusive access so opposite input
+            # orders cannot form a cycle of source locks.
+            single = len(proposals) == 1
+            actor = self._writer(
+                session, token, project, ("agent", "approver", "admin"), shared=single
+            )
             return [
-                self._stage_proposal(session, actor, project, **proposal) for proposal in proposals
+                self._stage_proposal(session, actor, project, lock_source=single, **proposal)
+                for proposal in proposals
             ]
 
     def _stage_proposal(
@@ -130,6 +142,7 @@ class Ledger:
         actor,
         project: str,
         *,
+        lock_source: bool = False,
         subject: str,
         predicate: str,
         value: str,
@@ -164,7 +177,23 @@ class Ledger:
             candidate_id = stable_id(candidate_id, json.dumps(sorted(parent_ids)))
         if audience and actor.role != "admin":
             raise Denied("only administrators may set source audience")
-        source = session.get(Source, source_id)
+        if lock_source and self.engine.dialect.name == "postgresql":
+            # A missing source has no row to lock. Use the two-int key space
+            # so a source lock can never collide with a bigint project lock.
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:project), hashtext(:source))"),
+                {"project": project, "source": source_id},
+            )
+        # A candidate cannot predate its source. Check both idempotency keys
+        # in the same snapshot after acquiring the source lock.
+        match = session.execute(
+            select(Source, Candidate)
+            .outerjoin(
+                Candidate, (Candidate.source_id == Source.id) & (Candidate.id == candidate_id)
+            )
+            .where(Source.id == source_id)
+        ).one_or_none()
+        source, candidate = match if match else (None, None)
         if source is not None:
             self._source_access(source, actor)
             if source.revoked_at:
@@ -184,7 +213,6 @@ class Ledger:
                 )
             )
             session.flush()
-        candidate = session.get(Candidate, candidate_id)
         if candidate is None:
             candidate = Candidate(
                 id=candidate_id,
@@ -299,16 +327,20 @@ class Ledger:
             raise ValueError("a decision reason is required")
         with Session(self.engine) as s, s.begin():
             actor = self._writer(s, token, project, ("approver", "admin"))
-            c = s.get(Candidate, candidate_id)
-            if c is None or c.project != project:
+            row = s.execute(
+                select(Candidate, Source)
+                .join(Source, Source.id == Candidate.source_id)
+                .where(Candidate.id == candidate_id, Candidate.project == project)
+                .with_for_update(of=Source)
+            ).one_or_none()
+            if row is None:
                 raise Denied("memory not accessible")
-            self._lock_fact(s, c)
-            self._source_access(s.get(Source, c.source_id), actor)
+            c, source = row
+            self._source_access(source, actor)
             if c.revision != expected_revision:
                 raise Conflict("revision changed; inspect the current change set")
             target = {"approve": "active", "reject": "rejected", "revoke": "revoked"}[action]
             protected_fact = self._is_protected(s, c.fact_id)
-            source = s.get(Source, c.source_id, with_for_update=True)
             self.policy.check(
                 Decision(
                     actor.role,
@@ -368,8 +400,8 @@ class Ledger:
                 raise Denied("memory not accessible")
             if incoming.fact_id != target.fact_id or incoming.id == target.id:
                 raise Conflict("support must refer to the same logical fact")
-            self._lock_fact(session, incoming)
-            session.refresh(target)
+            if self.engine.dialect.name != "postgresql":
+                session.refresh(target)
             if (
                 incoming.revision != expected_revision
                 or target.revision != expected_target_revision
@@ -547,15 +579,6 @@ class Ledger:
             self._queue_candidates(session, [child.id, *supports], bump_heads=True)
             invalidated += 1
         return invalidated
-
-    def _lock_fact(self, session, candidate):
-        """Serialize reviews of different candidates for the same logical fact."""
-        if self.engine.dialect.name == "postgresql":
-            key = int.from_bytes(
-                hashlib.sha256(candidate.fact_id.encode()).digest()[:8], "big", signed=True
-            )
-            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
-            session.refresh(candidate)
 
     @staticmethod
     def _is_protected(session, fact_id):

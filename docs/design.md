@@ -84,10 +84,20 @@ project, including writes to different facts. A queued writer checks its role
 after acquiring the project lock and holds a shared row lock on its local
 grant until commit. Revocation can
 finish first and deny the write, or wait for an authorized write to finish.
-OpenFGA checks still run separately. The fact lock and head check protect
-the reviewed change set. A slow external policy check adds to the time other
+OpenFGA checks still run separately. The exclusive project lock and head
+check protect the reviewed change set. A slow external policy check adds to the time other
 writers in that project wait. Protected fact changes and protected-source
 withdrawal require an administrator.
+
+On PostgreSQL a single proposal takes the same project key in shared
+mode. It locks the writer grant, then takes one exclusive advisory lock
+on the source identity before looking up the source and candidate. Even a
+missing source has a lock key. The two-integer source keys occupy a separate
+namespace from bigint project keys. Hash collisions can serialize unrelated
+requests but never determine row identity. Under READ COMMITTED the next
+statement sees the preceding writer's commit. Multi-item imports take the
+exclusive project lock, so opposite input orders cannot deadlock on source
+keys. See the [writer experiment](../eval/RESULTS-write-locks.md).
 
 The built-in policy is always enforced. When `MEMORY_OPA_URL` is configured, the service also asks the bundled Rego policy to allow the decision. The server constructs policy input from authenticated roles and stored state. An unavailable OPA service or a response other than boolean `true` prevents the transaction from committing; there is no permissive fallback. OPA can restrict the built-in rules, but cannot relax them.
 

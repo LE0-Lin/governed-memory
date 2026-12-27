@@ -28,8 +28,8 @@ or model orchestration layers to learn.
 | Does external authorization affect private source access? | `authorization.py`, `identity.authenticate` | `test_external_governance.py` |
 | How does lineage survive collector outage? | `lineage.py`, `LineageEvent`, `LineageDelivery` | `test_external_governance.py` |
 
-The approval transaction takes the project lock, checks the writer's current
-grant, locks the fact and checks revisions and policy before updating history
+The approval transaction takes the exclusive project lock, checks the writer's
+grant and checks revisions and policy before updating history
 and queuing projection. See [transaction interleavings](../eval/TRANSACTION_BOUNDARIES.md).
 The small private methods name those steps; they do not commit
 independently. `models.py` declares stored records, while `constraints.py` and
