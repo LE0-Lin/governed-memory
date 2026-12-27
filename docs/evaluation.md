@@ -19,6 +19,12 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+The [PostgreSQL writer study](../eval/RESULTS-write-locks.md) compares
+independent proposals, duplicate submissions and mixed approvals. At
+eight clients, independent proposals in one project reached 184.5 calls/s
+versus 74.9 before the lock change. Single-client throughput fell from
+84.8 to 78.4 calls/s.
+
 The [PostgreSQL read study](../eval/RESULTS-temporal-reads.md) times the
 authoritative ledger only. With 1,048,576 historical snapshots and 512 visible
 facts, the final median was 35.93 ms and P95 was 59.11 ms across 36 nonempty

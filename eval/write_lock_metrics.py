@@ -26,7 +26,7 @@ def summarize(path):
 
 
 if __name__ == "__main__":
-    for path in sorted((Path(__file__).parent / "results" / "write-locks").glob("*.jsonl")):
+    for path in sorted((Path(__file__).parent / "results" / "write-locks").rglob("*.jsonl")):
         print(path.name, "workload clients TPS p50_ms p95_ms p99_ms mean_waiters")
         for result in summarize(path):
             print(*result)
