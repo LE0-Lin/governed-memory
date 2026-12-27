@@ -97,6 +97,11 @@ Allow disk space for it and run `ANALYZE fact_versions` after a bulk load.
 The [read study](../eval/RESULTS-temporal-reads.md) includes the cost of
 running the range predicates on an old schema without this index.
 
+PostgreSQL `init` and `upgrade` also build separate B-tree indexes on
+`memory_dependencies.parent_version_id` and `memory_dependencies.source_id`.
+Schedule an upgrade window for existing ledgers because these builds can
+block writers. Run `ANALYZE memory_dependencies` after bulk imports.
+
 Stop older projection workers before upgrading. They can bypass the new
 generation check. Graph initialization creates a uniqueness constraint on
 `GMProjection.uuid`. Keep one marker node per projected version, even after

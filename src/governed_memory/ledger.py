@@ -503,19 +503,8 @@ class Ledger:
             )
         self._queue_versions(session, {v.id for v in versions})
 
-    def _invalidate_dependents(
-        self,
-        session,
-        parents,
-        actor,
-        now,
-        *,
-        closed_snapshots=None,
-        replacement_id=None,
-        source_id=None,
-        support_id=None,
-    ):
-        """Find direct losses of evidence, then invalidate their full downstream closure."""
+    @staticmethod
+    def _walk_dependents(session, parents, closed_snapshots=None, source_id=None, support_id=None):
         affected, frontier = set(), set(parents)
         if closed_snapshots:
             # An earlier correction may have left several live slices of one approval.
@@ -563,6 +552,31 @@ class Ledger:
             )
             affected.update(children)
             frontier = children
+        return affected
+
+    def _invalidate_dependents(
+        self,
+        session,
+        parents,
+        actor,
+        now,
+        *,
+        closed_snapshots=None,
+        replacement_id=None,
+        source_id=None,
+        support_id=None,
+    ):
+        """Find direct losses of evidence, then invalidate their full downstream closure."""
+        if (
+            closed_snapshots
+            and not (parents or source_id or support_id)
+            and self.engine.dialect.name == "postgresql"
+        ):
+            affected = dependencies.snapshot_descendants(session, closed_snapshots)
+        else:
+            affected = self._walk_dependents(
+                session, parents, closed_snapshots, source_id, support_id
+            )
         if replacement_id in affected:
             raise Conflict("correction would invalidate its own evidence")
         if not affected:
