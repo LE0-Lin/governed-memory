@@ -66,7 +66,8 @@ class Ledger:
         return authenticate(session, token, project, roles, authorizer=self.authorizer)
 
     def _lock_project(self, session, project, *, shared=False):
-        # One project lock orders DAG edits, approvals and cascades before fact/outbox locks.
+        # Decisions read candidates only after taking the exclusive project lock.
+        # Only single-source staging can share it.
         if self.engine.dialect.name == "postgresql":
             key = int.from_bytes(
                 hashlib.sha256(f"project:{project}".encode()).digest()[:8], "big", signed=True
@@ -329,7 +330,6 @@ class Ledger:
             c = s.get(Candidate, candidate_id)
             if c is None or c.project != project:
                 raise Denied("memory not accessible")
-            self._lock_fact(s, c)
             self._source_access(s.get(Source, c.source_id), actor)
             if c.revision != expected_revision:
                 raise Conflict("revision changed; inspect the current change set")
@@ -395,8 +395,8 @@ class Ledger:
                 raise Denied("memory not accessible")
             if incoming.fact_id != target.fact_id or incoming.id == target.id:
                 raise Conflict("support must refer to the same logical fact")
-            self._lock_fact(session, incoming)
-            session.refresh(target)
+            if self.engine.dialect.name != "postgresql":
+                session.refresh(target)
             if (
                 incoming.revision != expected_revision
                 or target.revision != expected_target_revision
@@ -574,15 +574,6 @@ class Ledger:
             self._queue_candidates(session, [child.id, *supports], bump_heads=True)
             invalidated += 1
         return invalidated
-
-    def _lock_fact(self, session, candidate):
-        """Serialize reviews of different candidates for the same logical fact."""
-        if self.engine.dialect.name == "postgresql":
-            key = int.from_bytes(
-                hashlib.sha256(candidate.fact_id.encode()).digest()[:8], "big", signed=True
-            )
-            session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
-            session.refresh(candidate)
 
     @staticmethod
     def _is_protected(session, fact_id):
