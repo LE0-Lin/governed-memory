@@ -13,6 +13,10 @@ answerability signal after v2 abstains. The reader recovered two targets
 on 40 new positives. Two earlier negative queries also received wrong
 answers. The reader remains opt-in.
 
+The [attribute competition study](../eval/COMPETITION.md) tests filtering
+nonempty v2 results. It includes questions requiring two facts so a filter
+cannot improve precision by silently dropping the second answer.
+
 ## Recorded measurements
 
 The [PostgreSQL read study](../eval/RESULTS-temporal-reads.md) times the
