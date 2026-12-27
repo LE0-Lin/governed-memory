@@ -66,3 +66,45 @@ To repeat the graph observation, use the worker-ack test's schedule with
 each drain. Requeue the project and drain again. The
 [connected correction test](../tests/test_snapshot_corrections.py) shows the
 isolated project, policy, graph and MCP setup.
+
+
+## A late write after the deletion was acknowledged
+
+[Issue #1](https://github.com/LE0-Lin/governed-memory/issues/1) exercises a
+different commit order. Worker A reads generation 0. Worker B applies it,
+then applies and acknowledges generation 1 after source withdrawal.
+A resumes with its in-memory batch. Simulate a crash by omitting A's SQL
+acknowledgement after its graph call. A fresh drain has no work to do.
+
+| Observation | Before (589b623) | With graph generation check |
+| --- | ---: | ---: |
+| Edges after initial delivery | 1 | 1 |
+| Edges after withdrawal delivery | 0 | 0 |
+| Jobs processed on restart | 0 | 0 |
+| Visible ledger facts | 0 | 0 |
+| Edges after restart | 1 | 0 |
+
+PostgreSQL serializes ledger decisions, but its locks end before delivery.
+Checking a generation at acknowledgement cannot help if the worker never
+acknowledges. In Neo4j a unique GMProjection node stores the highest
+generation for each version UUID, including deletions. A temporary property
+[locks the marker before reading it](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/).
+Graphiti saves both nodes and the relationship in the same transaction as
+the marker. Equal generations can replay, lower generations do nothing.
+This preserves at-least-once delivery. The graph can still lag the ledger.
+
+The [recovery tests](../tests/test_graph_recovery.py) also interrupt a write
+after the edge statement but before commit. No marker, entity or edge survives.
+Two concurrent retries without acknowledgements and a final drain leave one
+edge. In a separate test two writers approve different corrections against
+the same head. One conflicts. Replaying the old version cannot clear its
+expiration or displace the winner.
+
+All three schedules passed in five successive runs against PostgreSQL 17.6
+and Neo4j 5.26.12 with Graphiti 0.31.2. Each used a fresh SQL schema and
+isolated graph group. Set GM_TEST_DATABASE_URL, GM_TEST_NEO4J_URI and
+GM_TEST_NEO4J_PASSWORD and run the following command.
+
+```sh
+python -m pytest -q tests/test_graph_recovery.py -k postgres
+```
