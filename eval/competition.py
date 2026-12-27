@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from time import perf_counter, process_time
+from types import SimpleNamespace
 
 import psutil
 
@@ -65,12 +66,18 @@ async def run(arm, path):
     start = perf_counter()
     embedder, scorer = MiniLMEmbedder(root), MiniLMReranker(root)
     cache = RerankScoreCache()
+    reader = None
+    if arm in ("span", "winner"):
+        from governed_memory.reader import AnswerabilityReader
+
+        reader = AnswerabilityReader(root, contrast=False)
     load = perf_counter() - start
     fixtures = list(groups())
     with database() as engine, path.open("x", encoding="utf-8", newline="\n") as stream:
         assert engine.dialect.name == "sqlite"
         ledger, queries, aliases = populate_heldout(engine, {"groups": fixtures})
         reverse = {v: k for k, v in aliases.items()}
+        facts = {aliases[d["id"]]: SimpleNamespace(**d) for g in fixtures for d in g["documents"]}
         service = Retriever(
             ledger,
             embedder=embedder,
@@ -94,6 +101,21 @@ async def run(arm, path):
                 ids = [e["candidate_id"] for e in result["evidence"]]
                 chosen = ids
                 margins = []
+                if arm == "first":
+                    chosen = ids[:1]
+                elif reader and ids:
+                    scored = await cache.reader_margins(
+                        reader, q["project"], q["query"], [facts[key] for key in ids]
+                    )
+                    margins = [score for _, score, _ in scored]
+                    accepted = [
+                        (key, score)
+                        for key, score in zip(ids, margins, strict=True)
+                        if score is not None and score > 0
+                    ]
+                    if arm == "winner" and accepted:
+                        accepted = [max(accepted, key=lambda x: x[1])]
+                    chosen = [key for key, _ in accepted]
                 elapsed = (perf_counter() - start) * 1000
                 used = (process_time() - cpu) * 1000
                 assert set(ids) <= set(q["eligible_ids"])
@@ -116,7 +138,7 @@ async def run(arm, path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arm", choices=["v2"])
+    parser.add_argument("arm", choices=["v2", "first", "span", "winner"])
     parser.add_argument("path", type=Path)
     args = parser.parse_args()
     asyncio.run(run(args.arm, args.path))
