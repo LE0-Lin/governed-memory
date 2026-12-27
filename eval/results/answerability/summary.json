@@ -1,0 +1,144 @@
+{
+  "v2": {
+    "run": {
+      "arm": "v2",
+      "split": "reader-test",
+      "margin": 0,
+      "load_s": 4.978,
+      "loaded_rss": 688799744
+    },
+    "first": {
+      "hits": 16,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 0,
+      "median_ms": 64.33,
+      "p95_ms": 89.997,
+      "cpu_ms": 229.8,
+      "peak_mib": 775.9
+    },
+    "repeat": {
+      "hits": 16,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 0,
+      "median_ms": 19.6,
+      "p95_ms": 23.074,
+      "cpu_ms": 98.77,
+      "peak_mib": 775.9
+    },
+    "overall_p95_ms": 84.919,
+    "changes": {
+      "gains": [],
+      "subjects": 0,
+      "new_wrong": [],
+      "opened": []
+    }
+  },
+  "reader": {
+    "run": {
+      "arm": "reader",
+      "split": "reader-test",
+      "margin": 12,
+      "load_s": 5.73,
+      "loaded_rss": 1197510656
+    },
+    "first": {
+      "hits": 16,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 70,
+      "median_ms": 94.22,
+      "p95_ms": 171.913,
+      "cpu_ms": 381.92,
+      "peak_mib": 1304.7
+    },
+    "repeat": {
+      "hits": 16,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 70,
+      "median_ms": 48.6,
+      "p95_ms": 128.535,
+      "cpu_ms": 314.73,
+      "peak_mib": 1326.8
+    },
+    "overall_p95_ms": 166.288,
+    "changes": {
+      "gains": [],
+      "subjects": 0,
+      "new_wrong": [],
+      "opened": []
+    }
+  },
+  "contrast": {
+    "run": {
+      "arm": "contrast",
+      "split": "reader-test",
+      "margin": 6,
+      "load_s": 5.466,
+      "loaded_rss": 1198542848
+    },
+    "first": {
+      "hits": 18,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 70,
+      "median_ms": 120.46,
+      "p95_ms": 228.892,
+      "cpu_ms": 430.92,
+      "peak_mib": 1277.8
+    },
+    "repeat": {
+      "hits": 18,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 70,
+      "median_ms": 60.9,
+      "p95_ms": 201.912,
+      "cpu_ms": 335.94,
+      "peak_mib": 1286.7
+    },
+    "overall_p95_ms": 224.203,
+    "changes": {
+      "gains": [
+        113,
+        120
+      ],
+      "subjects": 2,
+      "new_wrong": [],
+      "opened": []
+    }
+  },
+  "accepted": true
+}

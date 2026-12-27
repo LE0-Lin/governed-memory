@@ -57,3 +57,13 @@ Recall@5, empty negatives by type, wrong items, median, nearest-rank P95,
 process CPU time per call and peak RSS. Measure the model file separately.
 Do not count repeats as independent questions. No cross-request reader
 cache. No general latency claims from this small single-host run.
+
+## Performance follow-up
+
+Uncached contrast repeated P95 exceeded 200 ms. Repeat the same two passes
+with a shared 8,192-entry budget for existing score pairs and new reader
+margin pairs. Keep the frozen selection. Reuse only raw margin pairs keyed
+by project, model, query and full field tuple. Check every ordered output
+against uncached contrast. Accept caching only with identical lists and
+lower repeat P95. Report first-pass and repeat costs separately. This does
+not add an independent quality sample.

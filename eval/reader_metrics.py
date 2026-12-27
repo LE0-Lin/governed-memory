@@ -83,5 +83,35 @@ def metrics(sample):
     )
 
 
+def report():
+    selection = select()
+    assert selection == json.loads((ROOT / "selection.json").read_text())
+    control = rows("reader-test", "v2")
+    result = {}
+    for arm in ("v2", "reader", "contrast"):
+        observed = rows("reader-test", arm)
+        assert [(x["replay"], x["index"]) for x in observed] == [
+            (p, i) for p in range(2) for i in range(140)
+        ]
+        assert sum(bool(r["gold"]) for r in observed) == 80
+        first, repeat = observed[:140], observed[140:]
+        assert [r["ids"] for r in first] == [r["ids"] for r in repeat]
+        run = first[0]["run"]
+        assert run["margin"] == selection["margins"].get(arm, 0)
+        assert all(replay(r, run["margin"]) == r["ids"] for r in observed)
+        diff = compare(control[:140], first)
+        result[arm] = dict(
+            run=run,
+            first=metrics(first),
+            repeat=metrics(repeat),
+            overall_p95_ms=metrics(observed)["p95_ms"],
+            changes=diff,
+        )
+    winner = selection["winner"]
+    changes = result[winner]["changes"]
+    result["accepted"] = changes["subjects"] >= 2 and not changes["new_wrong"]
+    return result
+
+
 if __name__ == "__main__":
-    print(json.dumps(select(), indent=2))
+    print(json.dumps(report(), indent=2))
