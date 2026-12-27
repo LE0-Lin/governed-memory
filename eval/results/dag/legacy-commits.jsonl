@@ -1,0 +1,10 @@
+{"total": 10000, "case": "empty", "revoked": 0, "ms": 60.288}
+{"total": 10000, "case": "wide256", "revoked": 256, "ms": 199.074}
+{"total": 10000, "case": "diamond", "revoked": 259, "ms": 68.493}
+{"total": 10000, "case": "chain16", "revoked": 275, "ms": 95.756}
+{"total": 10000, "case": "source16", "revoked": 291, "ms": 53.171}
+{"total": 1000000, "case": "empty", "revoked": 0, "ms": 150.891}
+{"total": 1000000, "case": "wide256", "revoked": 256, "ms": 447.026}
+{"total": 1000000, "case": "diamond", "revoked": 259, "ms": 309.324}
+{"total": 1000000, "case": "chain16", "revoked": 275, "ms": 1366.227}
+{"total": 1000000, "case": "source16", "revoked": 291, "ms": 217.004}

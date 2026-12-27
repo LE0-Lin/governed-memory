@@ -35,5 +35,30 @@ def summary(path):
         )
 
 
+def followup(directory):
+    groups = {}
+    for line in (directory / "snapshot.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        methods = groups.setdefault((row["total"], row["case"]), {})
+        assert len(row["ms"]) == 9 and row["method"] not in methods
+        methods[row["method"]] = row
+    print("edges case levels candidate snapshot (median ms)")
+    for key, methods in groups.items():
+        assert len({r["affected"] for r in methods.values()}) == 1
+        print(*key, *(median(methods[m]["ms"]) for m in ("levels", "cte", "snapshot")))
+
+    print("edges case revoked legacy current (single commit ms)")
+    old, new = [
+        [json.loads(line) for line in (directory / filename).read_text().splitlines()]
+        for filename in ("legacy-commits.jsonl", "commits.jsonl")
+    ]
+    for before, after in zip(old, new, strict=True):
+        legacy, current = before.pop("ms"), after.pop("ms")
+        assert before == after
+        print(after["total"], after["case"], after["revoked"], legacy, current)
+
+
 if __name__ == "__main__":
-    summary(Path(__file__).parent / "results" / "dag" / "matrix.jsonl")
+    directory = Path(__file__).parent / "results" / "dag"
+    summary(directory / "matrix.jsonl")
+    followup(directory)

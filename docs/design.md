@@ -48,6 +48,13 @@ slice with identical text cannot take its place without review. Revoking a
 whole assertion or withdrawing a bound source still reaches every affected
 slice. The change does not reactivate previously revoked plans.
 
+For a PostgreSQL correction, a recursive query starts with the closed
+snapshot IDs. Only after following an edge does it expand a dependent
+candidate to all its versions. A left join keeps proposals without versions.
+`UNION` deduplicates candidate and version pairs across paths. Other loss
+types and SQLite still walk one level at a time. The [plan comparison](../eval/RESULTS-dag.md)
+shows why the starting point matters for wide graphs.
+
 On PostgreSQL the project lock covers discovery, the state update and
 both outboxes. Invalidation uses the updated revisions to write one audit
 record and one lineage event per changed candidate. Multiple paths to the

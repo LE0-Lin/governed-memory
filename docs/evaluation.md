@@ -19,6 +19,10 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Dependency traversal](../eval/RESULTS-dag.md) compares reverse indexes,
+level queries and two recursive plans against full recomputation at 10K
+and 1M edges.
+
 The [approval study](../eval/RESULTS-approval.md) separates project lock
 wait, history replacement, dependency invalidation and commit. In bursts
 of eight corrections with 32 direct descendants each, median lock hold
