@@ -179,3 +179,18 @@ def test_openlineage_real_http_retry_retains_ids_and_validates_offline(context, 
         assert all(
             row.completed and row.attempts == 2 for row in session.scalars(select(LineageDelivery))
         )
+
+
+def test_bounded_lineage_drain_visits_other_events_during_outage(context, collector):
+    ledger, _, tokens = context
+    decision = approve(context, propose(context))
+    ledger.withdraw_source(tokens["admin"], "demo", decision["source_id"])
+    endpoint, received, fail = collector
+    with Session(ledger.engine) as session:
+        expected = set(session.scalars(select(LineageEvent.id)))
+    assert len(expected) > 1
+    for _ in expected:
+        assert drain(ledger.engine, "demo", endpoint, limit=1) == {"completed": 0, "failed": 1}
+    assert {event["run"]["runId"] for event in received} == expected
+    fail[0] = False
+    assert drain(ledger.engine, "demo", endpoint) == {"completed": len(expected), "failed": 0}
