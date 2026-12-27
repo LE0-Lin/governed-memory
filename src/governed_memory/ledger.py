@@ -281,17 +281,23 @@ class Ledger:
         )
 
     @staticmethod
-    def _queue(s, version):
-        s.flush()
-        # Reopen atomically even if an old delivery completes during this write.
-        # Its error belongs to the previous generation.
-        changed = s.execute(
+    def _queue_versions(session, ids):
+        # Reopen jobs atomically even if a worker acknowledges an older
+        # generation during this transaction.
+        session.flush()
+        changed = session.execute(
             update(ProjectionJob)
-            .where(ProjectionJob.id == version.id)
+            .where(id_filter(session, ProjectionJob.id, ids))
             .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
+            .execution_options(synchronize_session=False)
         )
-        if not changed.rowcount:
-            s.add(ProjectionJob(id=version.id, completed=False, attempts=0, generation=0))
+        if changed.rowcount == 0:
+            session.add_all(ProjectionJob(id=key) for key in ids)
+        elif changed.rowcount != len(ids):
+            existing = session.scalars(
+                select(ProjectionJob.id).where(id_filter(session, ProjectionJob.id, ids))
+            )
+            session.add_all(ProjectionJob(id=key) for key in ids.difference(existing))
 
     def _insert_version(self, s, c, start, end, now, *, original=None):
         v = FactVersion(
@@ -307,7 +313,7 @@ class Ledger:
             system_until=None,
         )
         s.add(v)
-        self._queue(s, v)
+        self._queue_versions(s, {v.id})
         lineage.record(s, c, "snapshot_created", str(uuid4()), now, version=v)
         return v
 
@@ -495,18 +501,7 @@ class Ledger:
                 .where(id_filter(session, FactHead.fact_id, {v.fact_id for v in versions}))
                 .values(revision=FactHead.revision + 1)
             )
-        ids = {v.id for v in versions}
-        changed = session.execute(
-            update(ProjectionJob)
-            .where(id_filter(session, ProjectionJob.id, ids))
-            .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
-            .execution_options(synchronize_session=False)
-        )
-        if changed.rowcount != len(ids):
-            existing = session.scalars(
-                select(ProjectionJob.id).where(id_filter(session, ProjectionJob.id, ids))
-            )
-            session.add_all(ProjectionJob(id=key) for key in ids.difference(existing))
+        self._queue_versions(session, {v.id for v in versions})
 
     def _invalidate_dependents(
         self,
@@ -595,8 +590,8 @@ class Ledger:
                 )
             ).all()
         )
-        # Each child used to bump its fact head once, including when a
-        # supporting assertion and its target both lost their inputs.
+        # Advance each head once per invalidated assertion with snapshots.
+        # Two historical assertions of the same fact need separate bumps.
         seen, batches = Counter(), defaultdict(list)
         for child in children:
             group = batches[seen[child.fact_id]]
@@ -696,7 +691,7 @@ class Ledger:
             prior = session.get(Candidate, old.candidate_id)
             self._source_access(session.get(Source, old.source_id), actor)
             old.system_until = now
-            self._queue(session, old)
+            self._queue_versions(session, {old.id})
             lineage.record(session, prior, "snapshot_superseded", str(uuid4()), now, version=old)
             if old.valid_from < candidate.valid_from:
                 self._insert_version(
@@ -940,8 +935,9 @@ class Ledger:
     def requeue(self, token: str, project: str):
         with Session(self.engine) as s, s.begin():
             self._writer(s, token, project, ("admin",))
-            for version in s.scalars(select(FactVersion).where(FactVersion.project == project)):
-                self._queue(s, version)
+            versions = s.scalars(select(FactVersion.id).where(FactVersion.project == project))
+            for batch in versions.partitions(1024):
+                self._queue_versions(s, set(batch))
 
     def preview(self, token: str, project: str, candidate_id: str):
         with Session(self._read_engine) as s:
