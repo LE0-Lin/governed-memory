@@ -13,15 +13,23 @@ REVISION = "adc3b06f79f797d1c575d5479d6f5efe54a9e3b4"
 
 def named_facts(query, items, policy):
     matches = {}
+    query = query.casefold()
     for item in items:
         if policy.is_structured_fact(item):
-            name = item.subject.casefold()
-            if re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", query.casefold()):
-                matches.setdefault(name, []).append(item)
+            matches.setdefault(item.subject.casefold(), []).append(item)
+    # Match longer subjects first so "api staging" does not select "api".
     if not matches:
         return []
-    name = max(matches, key=len)
-    if any(other not in name for other in matches) or len(matches[name]) > 8:
+    pattern = (
+        r"(?<!\w)(?:"
+        + "|".join(re.escape(s) for s in sorted(matches, key=len, reverse=True))
+        + r")(?!\w)"
+    )
+    names = set(re.findall(pattern, query))
+    if len(names) != 1:
+        return []
+    name = names.pop()
+    if len(matches[name]) > 8:
         return []
     return matches[name]
 
@@ -41,7 +49,7 @@ def span_margin(start, end, offsets, context, lo, hi):
 
 
 class AnswerabilityReader:
-    def __init__(self, cache_dir, *, margin, contrast):
+    def __init__(self, cache_dir, *, margin=6, contrast=True):
         from transformers import AutoModelForQuestionAnswering, AutoTokenizer
 
         self.torch, _ = runtime()
@@ -52,6 +60,7 @@ class AnswerabilityReader:
         ).eval()
         self.margin = margin
         self.contrast = contrast
+        self.profile = (MODEL, REVISION, contrast)
 
     def _predict(self, query, items):
         texts, bounds = [], []
@@ -65,13 +74,22 @@ class AnswerabilityReader:
             texts,
             padding=True,
             return_offsets_mapping=True,
-            truncation=True,
-            max_length=512,
+            truncation=False,
             return_tensors="pt",
         )
+        if tokens["input_ids"].shape[1] > 512:
+            # A long neighbor must not poison the cached score of a short fact.
+            if len(items) == 1:
+                return [(items[0], None, None)]
+            return [self._predict(query, [item])[0] for item in items]
         offsets = tokens.pop("offset_mapping").numpy()
         with self.torch.inference_mode():
             outputs = self.model(**tokens)
+        if not (
+            self.torch.isfinite(outputs.start_logits).all()
+            and self.torch.isfinite(outputs.end_logits).all()
+        ):
+            raise RuntimeError("reader returned non-finite span logits")
         scores = []
         for i, (lo, hi) in enumerate(bounds):
             context = np.array(tokens.sequence_ids(i)) == 1
@@ -95,11 +113,15 @@ class AnswerabilityReader:
     async def margins(self, query, items):
         return await asyncio.to_thread(self._predict, query, items)
 
-    async def recover(self, query, items, policy):
+    async def recover(self, query, items, policy, *, cache=None, project=None):
         facts = named_facts(query, items, policy)
         if not facts:
             return []
-        scores = await self.margins(query, facts)
+        scores = (
+            await cache.reader_margins(self, project, query, facts)
+            if cache is not None
+            else await self.margins(query, facts)
+        )
         accepted = [
             (score, item)
             for item, score, control in scores

@@ -113,5 +113,23 @@ def report():
     return result
 
 
+def followup():
+    cached = rows("reader-test", "cached")
+    contrast = rows("reader-test", "contrast")
+    assert len(cached) == 280
+    for a, b in zip(cached, contrast, strict=True):
+        assert all(a[k] == b[k] for k in ("index", "replay", "ids", "gold", "project"))
+    first, repeat = metrics(cached[:140]), metrics(cached[140:])
+    assert repeat["p95_ms"] < metrics(contrast[140:])["p95_ms"]
+    controls = {}
+    for split in ("dev", "test", "keys", "heldout", "engineering"):
+        path = "keys-keys" if split == "keys" else split
+        prior = read(ROOT.parent / "gate-transfer" / f"{path}.jsonl")
+        base = [dict(r, ids=r["v2"]["ids"], replay=0) for r in prior]
+        actual = rows(split, "contrast")
+        controls[split] = dict(changes=compare(base, actual), metrics=metrics(actual))
+    return dict(cached=dict(run=cached[0]["run"], first=first, repeat=repeat), regressions=controls)
+
+
 if __name__ == "__main__":
-    print(json.dumps(report(), indent=2))
+    print(json.dumps(dict(study=report(), followup=followup()), indent=2))

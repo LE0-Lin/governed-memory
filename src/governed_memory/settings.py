@@ -65,8 +65,8 @@ class Settings:
         from governed_memory.retrieval import Retriever
 
         relevance = os.environ.get("MEMORY_RELEVANCE_FILTER", "auto")
-        if relevance not in {"0", "1", "2", "auto"}:
-            raise ValueError("MEMORY_RELEVANCE_FILTER must be 0, 1, 2 or auto")
+        if relevance not in {"0", "1", "2", "reader", "auto"}:
+            raise ValueError("MEMORY_RELEVANCE_FILTER must be 0, 1, 2, reader or auto")
         try:
             capacity = int(os.environ.get("MEMORY_DOCUMENT_CACHE_SIZE", "2048"))
         except ValueError:
@@ -79,6 +79,9 @@ class Settings:
             raise ValueError("MEMORY_RERANK_CACHE_SIZE must be 0..10000") from None
         if not 0 <= score_capacity <= 10000:
             raise ValueError("MEMORY_RERANK_CACHE_SIZE must be 0..10000")
+        if relevance == "reader" and os.environ.get("MEMORY_LOCAL_RERANKER") != "1":
+            raise ValueError("reader mode requires MEMORY_LOCAL_RERANKER=1")
+        reader = None
         reranker = None
         if os.environ.get("MEMORY_LOCAL_RERANKER") == "1":
             from governed_memory.local_models import MiniLMReranker
@@ -91,10 +94,14 @@ class Settings:
             from governed_memory.relevance import calibrated_cutoff
 
             cutoff = calibrated_cutoff(reranker)
-        elif reranker and relevance in {"2", "auto"}:
+        elif reranker and relevance in {"2", "reader", "auto"}:
             from governed_memory.relevance import calibrated_policy
 
-            policy = calibrated_policy(reranker, strict=(relevance == "2"))
+            policy = calibrated_policy(reranker, strict=(relevance != "auto"))
+            if relevance == "reader":
+                from governed_memory.reader import AnswerabilityReader
+
+                reader = AnswerabilityReader(os.environ.get("MEMORY_MODEL_CACHE"))
         cache = None
         from governed_memory.embedding import HashEmbedder
 
@@ -115,6 +122,7 @@ class Settings:
             ranking_backend=os.environ.get("MEMORY_RANKING_BACKEND", "auto"),
             min_relevance_score=cutoff,
             relevance_policy=policy,
+            reader=reader,
             document_cache=cache,
             rerank_cache=score_cache,
         )

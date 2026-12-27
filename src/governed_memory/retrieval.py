@@ -99,6 +99,8 @@ class Retriever:
         self.rerank_cache = rerank_cache
         self.min_relevance_score = min_relevance_score
         self.relevance_policy = relevance_policy
+        if reader is not None and relevance_policy is None:
+            raise ValueError("answerability reader requires a relevance policy")
         self.reader = reader
         self.ranking_backend = "rust" if kernels(ranking_backend) else "python"
         self.budget = EvidenceBudget()
@@ -151,6 +153,7 @@ class Retriever:
             if isinstance(embedder, HashEmbedder)
             else "local-bm25+embedding-rrf"
         )
+        recovered = False
         ranked = []
         if self.graph and eligible:
             try:
@@ -257,7 +260,10 @@ class Retriever:
                         )
                     ]
                     if not ranked and self.reader is not None:
-                        ranked = await self.reader.recover(query, candidates, policy)
+                        ranked = await self.reader.recover(
+                            query, candidates, policy, cache=self.rerank_cache, project=project
+                        )
+                        recovered = bool(ranked)
                 else:
                     ranked = [
                         item
@@ -295,6 +301,8 @@ class Retriever:
             "rerank_cache": self.rerank_cache is not None,
             "reason": reason,
         }
+        if self.reader is not None:
+            response["reader_recovered"] = recovered and bool(results)
         # Force serialization into the measured interval (transport/answer generation excluded).
         serialize(response)
         response["latency_ms"] = (perf_counter() - start) * 1000

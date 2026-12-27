@@ -36,6 +36,42 @@ class RerankScoreCache:
             (project, profile, query_hash, hashlib.sha256(text.encode()).hexdigest())
             for text in texts
         ]
+        found, missing = self._lookup(keys, texts)
+        if missing:
+            try:
+                values = np.asarray(await client.scores(query, list(missing.values())), dtype=float)
+            except (ValueError, TypeError):
+                raise RuntimeError("reranker returned invalid cached scores") from None
+            if values.shape != (len(missing),) or not np.isfinite(values).all():
+                raise RuntimeError("reranker returned invalid cached scores")
+            additions = dict(zip(missing, values.tolist(), strict=True))
+            self._store(additions)
+            found.update(additions)
+        return [found[key] for key in keys]
+
+    async def reader_margins(self, reader, project, query, items):
+        # Cache model outputs only. Equal text from a different snapshot must
+        # still be paired with that request's current provenance.
+        prefix = ("reader", project, reader.profile, hashlib.sha256(query.encode()).digest())
+        keys = [
+            (
+                *prefix,
+                hashlib.sha256(json.dumps([e.subject, e.predicate, e.value]).encode()).digest(),
+            )
+            for e in items
+        ]
+        found, missing = self._lookup(keys, items)
+        if missing:
+            batch = await reader.margins(query, list(missing.values()))
+            additions = {
+                key: (score, control)
+                for key, (_, score, control) in zip(missing, batch, strict=True)
+            }
+            self._store(additions)
+            found.update(additions)
+        return [(item, *found[key]) for item, key in zip(items, keys, strict=True)]
+
+    def _lookup(self, keys, texts):
         found, missing = {}, {}
         with self._lock:
             for key, text in zip(keys, texts, strict=True):
@@ -46,23 +82,16 @@ class RerankScoreCache:
                 else:
                     missing[key] = text
             self._scoring_requests += len(missing)
-        if missing:
-            try:
-                values = np.asarray(await client.scores(query, list(missing.values())), dtype=float)
-            except (ValueError, TypeError):
-                raise RuntimeError("reranker returned invalid cached scores") from None
-            if values.shape != (len(missing),) or not np.isfinite(values).all():
-                raise RuntimeError("reranker returned invalid cached scores")
-            additions = dict(zip(missing, values.tolist(), strict=True))
-            with self._lock:
-                for key, value in additions.items():
-                    self._entries[key] = value
-                    self._entries.move_to_end(key)
-                    while len(self._entries) > self.capacity:
-                        self._entries.popitem(last=False)
-                        self._evictions += 1
-            found.update(additions)
-        return [found[key] for key in keys]
+        return found, missing
+
+    def _store(self, additions):
+        with self._lock:
+            for key, value in additions.items():
+                self._entries[key] = value
+                self._entries.move_to_end(key)
+                while len(self._entries) > self.capacity:
+                    self._entries.popitem(last=False)
+                    self._evictions += 1
 
     def info(self):
         """Operator diagnostics; do not expose global usage through an agent tool."""

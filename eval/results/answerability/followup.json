@@ -1,0 +1,173 @@
+{
+  "cached": {
+    "run": {
+      "arm": "cached",
+      "split": "reader-test",
+      "margin": 6,
+      "load_s": 5.048,
+      "loaded_rss": 1197420544
+    },
+    "first": {
+      "hits": 18,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 70,
+      "median_ms": 97.1,
+      "p95_ms": 200.368,
+      "cpu_ms": 407.81,
+      "peak_mib": 1295.4
+    },
+    "repeat": {
+      "hits": 18,
+      "empty": 60,
+      "empty_by_kind": {
+        "adjacent": 21,
+        "removed": 26,
+        "unknown": 13
+      },
+      "wrong": 96,
+      "calls": 0,
+      "median_ms": 17.54,
+      "p95_ms": 19.271,
+      "cpu_ms": 70.2,
+      "peak_mib": 1295.4
+    }
+  },
+  "regressions": {
+    "dev": {
+      "changes": {
+        "gains": [
+          42
+        ],
+        "subjects": 1,
+        "new_wrong": [],
+        "opened": []
+      },
+      "metrics": {
+        "hits": 12,
+        "empty": 35,
+        "empty_by_kind": {
+          "adjacent": 14,
+          "unknown": 7,
+          "removed": 14
+        },
+        "wrong": 49,
+        "calls": 41,
+        "median_ms": 88.92,
+        "p95_ms": 214.753,
+        "cpu_ms": 414.43,
+        "peak_mib": 1260.4
+      }
+    },
+    "test": {
+      "changes": {
+        "gains": [
+          43
+        ],
+        "subjects": 1,
+        "new_wrong": [
+          31
+        ],
+        "opened": [
+          31
+        ]
+      },
+      "metrics": {
+        "hits": 17,
+        "empty": 42,
+        "empty_by_kind": {
+          "adjacent": 18,
+          "removed": 16,
+          "unknown": 8
+        },
+        "wrong": 86,
+        "calls": 50,
+        "median_ms": 83.65,
+        "p95_ms": 216.008,
+        "cpu_ms": 411.41,
+        "peak_mib": 1295.6
+      }
+    },
+    "keys": {
+      "changes": {
+        "gains": [
+          85
+        ],
+        "subjects": 1,
+        "new_wrong": [
+          97
+        ],
+        "opened": [
+          97
+        ]
+      },
+      "metrics": {
+        "hits": 29,
+        "empty": 46,
+        "empty_by_kind": {
+          "adjacent": 17,
+          "unknown": 9,
+          "removed": 20
+        },
+        "wrong": 159,
+        "calls": 58,
+        "median_ms": 68.39,
+        "p95_ms": 192.171,
+        "cpu_ms": 442.06,
+        "peak_mib": 1375.1
+      }
+    },
+    "heldout": {
+      "changes": {
+        "gains": [],
+        "subjects": 0,
+        "new_wrong": [],
+        "opened": []
+      },
+      "metrics": {
+        "hits": 47,
+        "empty": 27,
+        "empty_by_kind": {
+          "missing_attribute": 12,
+          "unrelated": 8,
+          "unknown_entity": 7
+        },
+        "wrong": 22,
+        "calls": 13,
+        "median_ms": 55.75,
+        "p95_ms": 284.018,
+        "cpu_ms": 294.34,
+        "peak_mib": 1278.2
+      }
+    },
+    "engineering": {
+      "changes": {
+        "gains": [],
+        "subjects": 0,
+        "new_wrong": [],
+        "opened": []
+      },
+      "metrics": {
+        "hits": 14,
+        "empty": 4,
+        "empty_by_kind": {
+          "withdrawn_negative": 1,
+          "dependency_invalidated_negative": 1,
+          "missing_attribute_negative": 1,
+          "unrelated_negative": 1
+        },
+        "wrong": 4,
+        "calls": 1,
+        "median_ms": 156.68,
+        "p95_ms": 260.62,
+        "cpu_ms": 375.0,
+        "peak_mib": 1250.3
+      }
+    }
+  }
+}

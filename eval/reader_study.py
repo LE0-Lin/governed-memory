@@ -39,11 +39,16 @@ async def run(split, arm, out, margin):
         from governed_memory.reader import AnswerabilityReader
 
         class Probe(AnswerabilityReader):
+            async def recover(self, query, items, policy, *, cache=None, project=None):
+                return await super().recover(
+                    query, items, policy, cache=cache if arm == "cached" else None, project=project
+                )
+
             async def margins(self, query, items):
                 self.last = await super().margins(query, items)
                 return self.last
 
-        reader = Probe(root, margin=margin, contrast=arm == "contrast")
+        reader = Probe(root, margin=margin, contrast=arm in ("contrast", "cached"))
     header = dict(
         arm=arm,
         split=split,
@@ -114,7 +119,7 @@ async def run(split, arm, out, margin):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("split")
-    parser.add_argument("arm", choices=["v2", "reader", "contrast"])
+    parser.add_argument("arm", choices=["v2", "reader", "contrast", "cached"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--margin", type=int, default=0)
     args = parser.parse_args()
