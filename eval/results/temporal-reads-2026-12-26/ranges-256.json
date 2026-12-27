@@ -1,0 +1,293 @@
+{
+  "days": 256,
+  "started": "2026-12-26T10:37:36.719409+00:00",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "python": "3.12.0",
+  "sqlalchemy": "2.0.57",
+  "psycopg": "3.3.8",
+  "source": {
+    "db.py": "5cdc72beaf88e8a301a6dcd17ea59698c334df731b718b5f0e0aa2a2c5c2c60b",
+    "dependencies.py": "9310860e7d738510e80fbe0ca57731790141346a948b155e0a11dad14d8fb25a",
+    "evidence.py": "de2da6c54c9f2fec0d378309fbd36ea2674b930a075768b53ebc1ecc7d6305bd",
+    "identity.py": "69b7fd1fa9fb5ce84c29dbbeccc5d54cb7f982a8985c14544289ecbf38aeda1c",
+    "ledger.py": "fbc15663ad67d8bb3eccc6c654e48ff06d01f3ac0720a2fbc4b07626e92ffadd"
+  },
+  "postgres": "PostgreSQL 17.6 (Debian 17.6-2.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "calls": [
+    [
+      "first",
+      164.538
+    ],
+    [
+      "middle",
+      161.151
+    ],
+    [
+      "last",
+      148.67
+    ],
+    [
+      "empty",
+      135.504
+    ],
+    [
+      "five",
+      8.804
+    ],
+    [
+      "middle",
+      156.75
+    ],
+    [
+      "last",
+      153.384
+    ],
+    [
+      "empty",
+      122.149
+    ],
+    [
+      "five",
+      8.768
+    ],
+    [
+      "first",
+      149.361
+    ],
+    [
+      "last",
+      194.109
+    ],
+    [
+      "empty",
+      122.072
+    ],
+    [
+      "five",
+      8.767
+    ],
+    [
+      "first",
+      170.922
+    ],
+    [
+      "middle",
+      181.693
+    ],
+    [
+      "empty",
+      121.354
+    ],
+    [
+      "five",
+      9.602
+    ],
+    [
+      "first",
+      146.449
+    ],
+    [
+      "middle",
+      166.09
+    ],
+    [
+      "last",
+      143.372
+    ],
+    [
+      "five",
+      9.016
+    ],
+    [
+      "first",
+      147.246
+    ],
+    [
+      "middle",
+      145.692
+    ],
+    [
+      "last",
+      147.677
+    ],
+    [
+      "empty",
+      121.117
+    ],
+    [
+      "first",
+      159.035
+    ],
+    [
+      "middle",
+      199.791
+    ],
+    [
+      "last",
+      197.51
+    ],
+    [
+      "empty",
+      128.999
+    ],
+    [
+      "five",
+      9.586
+    ],
+    [
+      "middle",
+      200.929
+    ],
+    [
+      "last",
+      166.543
+    ],
+    [
+      "empty",
+      156.515
+    ],
+    [
+      "five",
+      8.542
+    ],
+    [
+      "first",
+      147.975
+    ],
+    [
+      "last",
+      155.184
+    ],
+    [
+      "empty",
+      121.297
+    ],
+    [
+      "five",
+      9.869
+    ],
+    [
+      "first",
+      156.01
+    ],
+    [
+      "middle",
+      147.102
+    ],
+    [
+      "empty",
+      120.173
+    ],
+    [
+      "five",
+      8.411
+    ],
+    [
+      "first",
+      157.932
+    ],
+    [
+      "middle",
+      144.539
+    ],
+    [
+      "last",
+      149.84
+    ],
+    [
+      "five",
+      10.853
+    ],
+    [
+      "first",
+      150.78
+    ],
+    [
+      "middle",
+      145.377
+    ],
+    [
+      "last",
+      148.815
+    ],
+    [
+      "empty",
+      144.671
+    ],
+    [
+      "first",
+      146.719
+    ],
+    [
+      "middle",
+      192.643
+    ],
+    [
+      "last",
+      149.861
+    ],
+    [
+      "empty",
+      151.142
+    ],
+    [
+      "five",
+      10.374
+    ],
+    [
+      "middle",
+      158.93
+    ],
+    [
+      "last",
+      143.17
+    ],
+    [
+      "empty",
+      118.04
+    ],
+    [
+      "five",
+      8.624
+    ],
+    [
+      "first",
+      148.666
+    ]
+  ],
+  "evidence_sha256": {
+    "first": "493e84e55eb22c4e8562604666e44a57139633940687a754317701e01733726c",
+    "middle": "1cd6de5d5eb0608abfb3ae165310b5b345ed360a1354b48708191883b9bc3447",
+    "last": "a0465e448db085d74cfa06835a5cbb7716e875f7629e6908a01cd4652ecb3328",
+    "empty": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "five": "4cd9d4161301a92d595b412d9c368cce9ad0789b1adfc65cfece7826e190c819"
+  },
+  "ms": {
+    "median": 152.082,
+    "p95": 199.791,
+    "last": 149.8505,
+    "empty": 122.1105,
+    "five": 8.91,
+    "first": 150.07049999999998,
+    "middle": 160.0405
+  },
+  "python_peak_bytes": 2362508,
+  "cursor_plan": true,
+  "plan": [
+    "Nested Loop  (cost=0.42..39746.60 rows=26 width=185) (actual time=4.216..123.992 rows=512 loops=1)",
+    "  Buffers: shared hit=4444 read=13538",
+    "  ->  Seq Scan on fact_versions  (cost=0.00..39526.96 rows=26 width=86) (actual time=4.207..122.754 rows=512 loops=1)",
+    "        Filter: (((project)::text = 'demo'::text) AND (tstzrange(valid_from, valid_until) @> '2030-05-09 00:00:00+00'::timestamp with time zone) AND (tstzrange(system_from, system_until) @> '2030-01-05 00:00:00+00'::timestamp with time zone))",
+    "        Rows Removed by Filter: 1048064",
+    "        Buffers: shared hit=2396 read=13538",
+    "  ->  Index Scan using candidates_pkey on candidates  (cost=0.42..8.45 rows=1 width=99) (actual time=0.002..0.002 rows=1 loops=512)",
+    "        Index Cond: ((id)::text = (fact_versions.candidate_id)::text)",
+    "        Filter: (((state)::text = ANY ('{active,superseded}'::text[])) AND (proposed_at <= '2030-01-05 00:00:00+00'::timestamp with time zone))",
+    "        Buffers: shared hit=2048",
+    "Planning:",
+    "  Buffers: shared hit=16",
+    "Planning Time: 0.103 ms",
+    "Execution Time: 124.019 ms"
+  ],
+  "large_filter": 512
+}

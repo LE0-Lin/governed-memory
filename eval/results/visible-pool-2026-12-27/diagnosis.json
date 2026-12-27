@@ -1,0 +1,110 @@
+[
+  {
+    "question": 0,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 9.296201705932617,
+    "subject": -2.1365580558776855,
+    "predicate_value": 0.6351169943809509,
+    "accepted": true
+  },
+  {
+    "question": 1,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 7.4995551109313965,
+    "subject": -5.995146751403809,
+    "predicate_value": 1.5511822700500488,
+    "accepted": true
+  },
+  {
+    "question": 2,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": -1.1242738962173462,
+    "subject": -2.9145896434783936,
+    "predicate_value": -11.088112831115723,
+    "accepted": true
+  },
+  {
+    "question": 3,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 8.070609092712402,
+    "subject": -2.977665662765503,
+    "predicate_value": 1.5916410684585571,
+    "accepted": true
+  },
+  {
+    "question": 4,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 1.2253564596176147,
+    "subject": -3.6456477642059326,
+    "predicate_value": -10.275437355041504,
+    "accepted": false
+  },
+  {
+    "question": 5,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 5.908104419708252,
+    "subject": -3.3787407875061035,
+    "predicate_value": -0.8758457899093628,
+    "accepted": true
+  },
+  {
+    "question": 6,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": -6.733752250671387,
+    "subject": -5.989499092102051,
+    "predicate_value": -11.145878791809082,
+    "accepted": false
+  },
+  {
+    "question": 7,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 6.98064661026001,
+    "subject": -3.5896873474121094,
+    "predicate_value": -0.044361937791109085,
+    "accepted": true
+  },
+  {
+    "question": 8,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 7.838123798370361,
+    "subject": -3.4904351234436035,
+    "predicate_value": 1.5165365934371948,
+    "accepted": true
+  },
+  {
+    "question": 9,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 3.4394311904907227,
+    "subject": -3.2922117710113525,
+    "predicate_value": -3.832542896270752,
+    "accepted": false
+  },
+  {
+    "question": 10,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": 7.277794361114502,
+    "subject": -3.22875714302063,
+    "predicate_value": -2.616636037826538,
+    "accepted": true
+  },
+  {
+    "question": 11,
+    "local_rank": 1,
+    "graph_rank": 1,
+    "full": -2.6069304943084717,
+    "subject": -2.852134943008423,
+    "predicate_value": -11.303488731384277,
+    "accepted": false
+  }
+]

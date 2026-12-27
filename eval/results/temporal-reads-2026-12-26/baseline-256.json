@@ -1,0 +1,307 @@
+{
+  "days": 256,
+  "started": "2026-12-26T10:34:44.383163+00:00",
+  "platform": "Windows-11-10.0.26100-SP0",
+  "python": "3.12.0",
+  "sqlalchemy": "2.0.57",
+  "psycopg": "3.3.8",
+  "source": {
+    "db.py": "e0ec61292b9aa46dea7ef40e3e8d8288f3db10afdf1505cc9988847087549c4c",
+    "dependencies.py": "12501d4c04a5f317daf119bee65339ba1b06cdf9efe015762d0216c7cf2d1e39",
+    "evidence.py": "365a49793b2480c0ad987c764fff8cc79ea511f20974f547fee8189e9fa6f111",
+    "identity.py": "7c01020bc35d32147724b9fcaf699c5135d180d725af113e1406808f6b38ffe8",
+    "ledger.py": "c2d9a617c85bb10960f9a06daeda9ce9dafb18f92cb2ca8b052d7d76ba73bc2a"
+  },
+  "postgres": "PostgreSQL 17.6 (Debian 17.6-2.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "calls": [
+    [
+      "first",
+      378.394
+    ],
+    [
+      "middle",
+      497.705
+    ],
+    [
+      "last",
+      398.469
+    ],
+    [
+      "empty",
+      51.085
+    ],
+    [
+      "five",
+      13.23
+    ],
+    [
+      "middle",
+      466.092
+    ],
+    [
+      "last",
+      333.641
+    ],
+    [
+      "empty",
+      52.72
+    ],
+    [
+      "five",
+      11.213
+    ],
+    [
+      "first",
+      334.579
+    ],
+    [
+      "last",
+      323.495
+    ],
+    [
+      "empty",
+      52.976
+    ],
+    [
+      "five",
+      11.532
+    ],
+    [
+      "first",
+      374.27
+    ],
+    [
+      "middle",
+      454.94
+    ],
+    [
+      "empty",
+      47.625
+    ],
+    [
+      "five",
+      11.434
+    ],
+    [
+      "first",
+      340.883
+    ],
+    [
+      "middle",
+      485.625
+    ],
+    [
+      "last",
+      351.898
+    ],
+    [
+      "five",
+      10.752
+    ],
+    [
+      "first",
+      356.263
+    ],
+    [
+      "middle",
+      468.149
+    ],
+    [
+      "last",
+      339.901
+    ],
+    [
+      "empty",
+      46.662
+    ],
+    [
+      "first",
+      349.835
+    ],
+    [
+      "middle",
+      429.628
+    ],
+    [
+      "last",
+      381.941
+    ],
+    [
+      "empty",
+      59.137
+    ],
+    [
+      "five",
+      14.611
+    ],
+    [
+      "middle",
+      461.675
+    ],
+    [
+      "last",
+      377.22
+    ],
+    [
+      "empty",
+      56.475
+    ],
+    [
+      "five",
+      13.28
+    ],
+    [
+      "first",
+      331.342
+    ],
+    [
+      "last",
+      376.363
+    ],
+    [
+      "empty",
+      54.062
+    ],
+    [
+      "five",
+      12.369
+    ],
+    [
+      "first",
+      373.035
+    ],
+    [
+      "middle",
+      466.028
+    ],
+    [
+      "empty",
+      50.154
+    ],
+    [
+      "five",
+      12.124
+    ],
+    [
+      "first",
+      345.237
+    ],
+    [
+      "middle",
+      512.302
+    ],
+    [
+      "last",
+      383.289
+    ],
+    [
+      "five",
+      11.505
+    ],
+    [
+      "first",
+      370.037
+    ],
+    [
+      "middle",
+      459.802
+    ],
+    [
+      "last",
+      365.982
+    ],
+    [
+      "empty",
+      57.252
+    ],
+    [
+      "first",
+      342.34
+    ],
+    [
+      "middle",
+      441.23
+    ],
+    [
+      "last",
+      335.29
+    ],
+    [
+      "empty",
+      54.097
+    ],
+    [
+      "five",
+      13.569
+    ],
+    [
+      "middle",
+      436.023
+    ],
+    [
+      "last",
+      361.719
+    ],
+    [
+      "empty",
+      55.932
+    ],
+    [
+      "five",
+      13.606
+    ],
+    [
+      "first",
+      354.152
+    ]
+  ],
+  "evidence_sha256": {
+    "first": "493e84e55eb22c4e8562604666e44a57139633940687a754317701e01733726c",
+    "middle": "1cd6de5d5eb0608abfb3ae165310b5b345ed360a1354b48708191883b9bc3447",
+    "last": "a0465e448db085d74cfa06835a5cbb7716e875f7629e6908a01cd4652ecb3328",
+    "empty": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "five": "4cd9d4161301a92d595b412d9c368cce9ad0789b1adfc65cfece7826e190c819"
+  },
+  "ms": {
+    "median": 375.3165,
+    "p95": 497.705,
+    "last": 363.8505,
+    "empty": 53.519,
+    "five": 12.246500000000001,
+    "first": 351.9935,
+    "middle": 463.8515
+  },
+  "python_peak_bytes": 18927711,
+  "plan": [
+    "Gather  (cost=53897.43..68005.62 rows=66195 width=680) (actual time=128.273..135.215 rows=512 loops=1)",
+    "  Workers Planned: 2",
+    "  Workers Launched: 2",
+    "  Buffers: shared hit=15913 read=22824",
+    "  ->  Parallel Hash Join  (cost=52897.43..60386.12 rows=27581 width=680) (actual time=113.231..113.319 rows=171 loops=3)",
+    "        Hash Cond: ((sources.id)::text = (fact_versions.source_id)::text)",
+    "        Buffers: shared hit=15913 read=22824",
+    "        ->  Parallel Seq Scan on sources  (cost=0.00..4643.07 rows=27307 width=495) (actual time=0.016..2.736 rows=21845 loops=3)",
+    "              Buffers: shared hit=3685 read=685",
+    "        ->  Parallel Hash  (cost=52552.67..52552.67 rows=27581 width=185) (actual time=107.494..107.496 rows=171 loops=3)",
+    "              Buckets: 131072  Batches: 1  Memory Usage: 1184kB",
+    "              Buffers: shared hit=12068 read=22139",
+    "              ->  Parallel Hash Join  (cost=26151.34..52552.67 rows=27581 width=185) (actual time=83.855..107.278 rows=171 loops=3)",
+    "                    Hash Cond: ((candidates.id)::text = (fact_versions.candidate_id)::text)",
+    "                    Buffers: shared hit=12068 read=22139",
+    "                    ->  Parallel Seq Scan on candidates  (cost=0.00..24826.60 rows=389284 width=99) (actual time=0.020..54.908 rows=349525 loops=3)",
+    "                          Filter: (((state)::text = ANY ('{active,superseded}'::text[])) AND (proposed_at <= '2030-01-05 00:00:00+00'::timestamp with time zone))",
+    "                          Buffers: shared hit=6572 read=11701",
+    "                    ->  Parallel Hash  (cost=25764.40..25764.40 rows=30955 width=86) (actual time=26.153..26.153 rows=171 loops=3)",
+    "                          Buckets: 131072  Batches: 1  Memory Usage: 1152kB",
+    "                          Buffers: shared hit=5496 read=10438",
+    "                          ->  Parallel Seq Scan on fact_versions  (cost=0.00..25764.40 rows=30955 width=86) (actual time=5.932..25.970 rows=171 loops=3)",
+    "                                Filter: ((valid_from <= '2030-05-09 00:00:00+00'::timestamp with time zone) AND ((valid_until IS NULL) OR (valid_until > '2030-05-09 00:00:00+00'::timestamp with time zone)) AND (system_from <= '2030-01-05 00:00:00+00'::timestamp with time zone) AND ((system_until IS NULL) OR (system_until > '2030-01-05 00:00:00+00'::timestamp with time zone)) AND ((project)::text = 'demo'::text))",
+    "                                Rows Removed by Filter: 349355",
+    "                                Buffers: shared hit=5496 read=10438",
+    "Planning:",
+    "  Buffers: shared hit=22",
+    "Planning Time: 0.244 ms",
+    "Execution Time: 135.253 ms"
+  ],
+  "large_filter": "sending query and params failed: number of parameters must be between 0 and 65535"
+}

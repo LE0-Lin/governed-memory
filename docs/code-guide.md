@@ -23,14 +23,15 @@ or model orchestration layers to learn.
 | What code is actually Rust? | `native/src/lib.rs`, `native.py`, `hybrid_rank` | `test_native.py`, Cargo tests |
 | How does raw text become a proposal? | `chunking.py`, `semantic_ingest.py`, `operators.py` | `test_semantic_memory.py` |
 | How are aliases and contradictions reviewed? | `semantic_review.py`, `Ledger.review_context`, `resolve_entity` | `test_semantic_memory.py` |
-| How does an upstream change invalidate descendants? | `dependencies.py`, `Ledger._invalidate_dependents` | `test_dependencies.py`, `test_support_dependencies.py` |
+| How does an upstream change invalidate descendants? | `dependencies.py`, `Ledger._activate`, `Ledger._invalidate_dependents` | `test_snapshot_corrections.py`, `test_dependencies.py`, `test_support_dependencies.py` |
 | How does an operator repair old corroboration cascades? | `Ledger.reconcile_support_dependencies`, CLI `upgrade` | `test_support_upgrade.py` runs the installed old/new images |
 | Does external authorization affect private source access? | `authorization.py`, `identity.authenticate` | `test_external_governance.py` |
 | How does lineage survive collector outage? | `lineage.py`, `LineageEvent`, `LineageDelivery` | `test_external_governance.py` |
 
-The approval path is intentionally explicit: authenticate, lock the logical fact,
-check revisions and policy, update lifecycle/history, and queue projection in one
-SQL transaction. The small private methods name those steps; they do not commit
+The approval transaction takes the project lock, checks the writer's current
+grant, locks the fact and checks revisions and policy before updating history
+and queuing projection. See [transaction interleavings](../eval/TRANSACTION_BOUNDARIES.md).
+The small private methods name those steps; they do not commit
 independently. `models.py` declares stored records, while `constraints.py` and
 `db.py` install database protections.
 
@@ -40,7 +41,9 @@ back the group's new sources, candidates and audit events.
 
 `SourceSupport` links one reviewed source candidate to a root assertion. It does
 not duplicate `FactVersion`. `approved_source_map` applies each source's current
-permissions and known-time rules in two queries, avoiding a query per fact.
+permissions and known-time rules in two queries per batch. The
+[PostgreSQL read study](../eval/RESULTS-temporal-reads.md) shows the query
+plans and the cost of fetching the original documents on this path.
 
 The graph adapter returns IDs, not trusted text. `Retriever.search` joins those
 IDs back to ledger evidence, checks authority before reranking and serialization,

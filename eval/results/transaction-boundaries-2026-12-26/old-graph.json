@@ -1,0 +1,19 @@
+{
+  "after_upsert_before_ack": 1,
+  "mcp_hits_after_withdrawal": 0,
+  "pending_after_withdrawal": [],
+  "drain": {
+    "projected": 0,
+    "failed": 0
+  },
+  "edges_after_drain": 1,
+  "second_drain": {
+    "projected": 0,
+    "failed": 0
+  },
+  "rebuild": {
+    "projected": 1,
+    "failed": 0
+  },
+  "edges_after_rebuild": 0
+}

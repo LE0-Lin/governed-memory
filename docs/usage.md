@@ -90,6 +90,18 @@ uv run governed-memory project --project demo --rebuild
 
 `upgrade` adds the support table and audit triggers; it preserves original payloads, history and tokens. `--rebuild` queues all snapshots and processes up to 100 per invocation. Repeat `project --project demo` while pending jobs remain. Old graph edges without embedding-profile metadata use ledger fallback until rebuilt. This includes the supported additive v0.1 → v0.2 upgrade, not a general migration/rollback system.
 
+On PostgreSQL, `init` and `upgrade` create the two-range GiST index
+`ix_fact_versions_time`. Run the upgrade before serving traffic with the
+new reader. The index builds once per database schema and can block writers.
+Allow disk space for it and run `ANALYZE fact_versions` after a bulk load.
+The [read study](../eval/RESULTS-temporal-reads.md) includes the cost of
+running the range predicates on an old schema without this index.
+
+If an older worker acknowledged a delivery concurrently with a withdrawal,
+a [missed graph deletion](../eval/TRANSACTION_BOUNDARIES.md) can look complete.
+Run `project --project demo --rebuild` once for the affected project, then
+drain with ordinary `project --project demo` calls. SQLite needs no new index.
+
 For ledgers used before v0.6.1, `upgrade` also reconciles descendants of revoked
 corroborating approvals **in the selected project**. Its JSON result includes
 `dependency_repairs`, the number of candidate states repaired; repeating it
@@ -180,6 +192,14 @@ Withdrawal suppresses evidence even when its vector remains cached. Restarting
 the process clears the cache. Reuse benefits repeated calls to one MCP server;
 separate CLI invocations start with empty caches. Graphiti may supply candidates
 without using this ledger-fallback cache.
+
+Size the cache for distinct frequently visible texts across projects and
+model profiles. In the [3,072-fact study](../eval/RESULTS-visible-pool.md)
+the default re-encoded 1,024 texts on every local call after the first.
+Setting `MEMORY_DOCUMENT_CACHE_SIZE=4096` removed those repeated encodes.
+The cached 1,024-dimensional float64 rows use 8 KiB per vector before
+keys and object overhead. The server also needs memory for inference,
+ranking matrices and evidence. Larger caches do not shorten a cold fill.
 
 ## Imports and embeddings
 

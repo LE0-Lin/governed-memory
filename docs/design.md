@@ -31,11 +31,63 @@ Candidate states are `proposed → active/rejected`, `active → superseded/revo
 
 Current source withdrawal, credential/project access and source audiences override historical visibility. An old `known_at` cannot restore access. This intentionally means that an audit view reconstructed today can omit evidence that has since been withdrawn; it is not an immutable snapshot of a past user's authorization.
 
+### Correcting one slice of a decision
+
+Suppose a team approves Python 3.12 for January through May. An exception in
+February splits that approval into January and March–May snapshots. A build
+plan approved **after** the split depends on the ID of its particular snapshot.
+Correcting January closes only the January snapshot. Its build plan and any
+deployments derived from that plan lose their evidence. The March–May plan
+keeps its original snapshot, provenance and approval.
+
+The ledger finds direct dependencies on the closed snapshot IDs, then walks
+the downstream candidates in the same transaction. It revokes approved
+descendants, rejects pending proposals and queues graph and lineage updates.
+A partial replacement still closes the entire input snapshot. A newly created
+slice with identical text cannot take its place without review. Revoking a
+whole assertion or withdrawing a bound source still reaches every affected
+slice. The change does not reactivate previously revoked plans.
+
+See the [calendar cases and replay instructions](../eval/SNAPSHOT_CORRECTIONS.md).
+
+A replacement can indirectly depend on what it retires. For example, a
+driver plan cites the approved database, then a proposal cites the driver
+plan to change that database. The ledger checks whether the proposed
+replacement lies in the invalidation set. If so the entire approval rolls
+back. Try the [offline example](../examples/decision_feedback.py).
+
+### Reading a consistent snapshot
+
+PostgreSQL uses a GiST expression index on the two timestamp ranges. Both
+containment predicates must match the same row. A null upper bound leaves a
+range open. SQLite uses equivalent comparisons. The reader fetches up to
+1,024 snapshots at a time, then loads provenance without source bodies and
+checks the dependency closure. Large ID sets travel in one PostgreSQL array
+or through SQLite's `json_each`. The returned evidence list still grows with
+the number of eligible facts.
+
+Each PostgreSQL visibility check runs in a separate repeatable-read
+transaction. Its local grants, facts, supporting sources and dependencies
+come from one committed snapshot, including across fetch batches. A concurrent
+withdrawal can commit while this read finishes. The next check observes
+that change. No read transaction spans a graph lookup or model inference.
+Preview also reads the candidate history and fact head together.
+
 ## Approval boundary
 
 The MCP process's credential is bound by server environment. Tool arguments cannot claim a different identity, role, approval or protection status. The CLI checks the same credential store; knowing a candidate UUID does not grant access. Tokens are random and only SHA-256 token hashes are stored.
 
-An approver sees structured values and overlapping versions with their sources. Approval requires both the candidate revision and logical fact-head revision returned by `preview`. PostgreSQL advisory locks serialize competing decisions for the same fact, and stale heads fail. Protected fact changes and protected-source withdrawal require an administrator. This is a service policy, not protection against the database owner.
+An approver sees structured values and overlapping versions with their sources.
+Approval requires both the candidate revision and logical fact-head revision
+returned by `preview`. PostgreSQL serializes writes to decisions within a
+project, including writes to different facts. A queued writer checks its role
+after acquiring the project lock and holds a shared row lock on its local
+grant until commit. Revocation can
+finish first and deny the write, or wait for an authorized write to finish.
+OpenFGA checks still run separately. The fact lock and head check protect
+the reviewed change set. A slow external policy check adds to the time other
+writers in that project wait. Protected fact changes and protected-source
+withdrawal require an administrator.
 
 The built-in policy is always enforced. When `MEMORY_OPA_URL` is configured, the service also asks the bundled Rego policy to allow the decision. The server constructs policy input from authenticated roles and stored state. An unavailable OPA service or a response other than boolean `true` prevents the transaction from committing; there is no permissive fallback. OPA can restrict the built-in rules, but cannot relax them.
 
@@ -51,11 +103,36 @@ Withdrawing one source suppresses only that source. The assertion remains visibl
 
 ## Projection and retrieval
 
-Approval and outbox jobs commit in one SQL transaction. Jobs keep attempts, generation and completion state. Failed graph operations retain pending work. Old worker completion cannot acknowledge a newer generation. Replays upsert the same edge UUID; `--rebuild` can repopulate a fresh graph. One controlled worker per graph is supported; concurrent graph writers are outside this version's contract.
+Approval and outbox jobs commit in one SQL transaction. Jobs keep attempts,
+generation and completion state. Failed graph operations retain pending work.
+Requeueing increments the generation and clears completion in the same
+SQL update. An old delivery cannot acknowledge a newer generation. See the
+[concurrent withdrawal replay](../eval/TRANSACTION_BOUNDARIES.md). Replays upsert
+the same edge UUID. Use one worker per graph and `--rebuild` to repopulate a
+fresh graph.
 
-Before query embeddings or graph search, the ledger filters project, source audience, withdrawal, approval and both time intervals. Graphiti receives only eligible edge UUIDs and a project group. Hybrid RRF is used. An optional local cross-encoder reranks at most 50 candidates, after another authority check. Returned UUIDs are joined back to the authorized ledger set, rechecked before serialization, and missing/stale projection candidates can be supplemented from the ledger. A graph outage is reported as a fallback backend, rather than reported as successful graph search.
+The ledger checks project access, audience, withdrawal, approval and both
+time intervals before candidate generation. Graphiti searches the eligible
+edge UUIDs for the project and embedding profile. A refused Bolt connection
+during the profile check falls back to local ranking. Later Graphiti calls
+can still retry.
 
-Default offline retrieval uses real BM25 (`rank-bm25`) plus cosine similarity of 1,024-dimensional lexical hash vectors and RRF. Because those vectors have no semantic meaning, queries with no lexical overlap can abstain. The optional MiniLM embedder produces normalized 384-dimensional vectors, padded with zeros to the existing graph width; this preserves cosine similarity. The optional cross-encoder returns actual learned relevance logits. Neither learned channel has a calibrated abstention threshold. External embeddings can be injected separately. These options do not establish general relevance or prompt-injection defense.
+Graph hits precede local fill. With a cross-encoder, 50 distinct graph hits
+that pass a fresh ledger check occupy every scoring slot. The retriever
+can skip local ranking in this case. Otherwise it refreshes the eligible
+set and ranks missing hits locally. After encoding, it rechecks the scoring
+window and expands the read if a withdrawal opened a slot. Without a
+reranker the tail stays available for token packing. A final read supplies
+current evidence and provenance before serialization on every path.
+
+Offline retrieval combines BM25 (`rank-bm25`) and cosine similarity by
+reciprocal rank fusion. The 1,024-dimensional lexical hash fallback can
+abstain without lexical overlap. Optional MiniLM embeddings have 384
+dimensions. Zero padding preserves cosine similarity at the graph's existing
+width. With the pinned MiniLM reranker, the default relevance gate scores
+a structured assertion and its parts separately. Longer passages use a
+different floor. The [recorded tradeoffs](../eval/RESULTS-v0.9.1.md) include
+a loss in passage recall. External embeddings can be injected separately. These options do not establish general relevance or prompt-injection defense.
 
 Each graph edge records an embedding-profile fingerprint. Before vector search, an explicit query restricts eligible UUIDs to the configured profile. An older or differently embedded edge is filled from the ledger instead of compared in the wrong vector space. Rebuild the projection after switching models. Model revisions and inference limits are in `local_models.py`; downloads are optional and remote model code is disabled.
 

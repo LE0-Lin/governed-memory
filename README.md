@@ -90,14 +90,33 @@ See [configuration](docs/usage.md), [design](docs/design.md) and the
 
 ## Benchmarks and scope
 
-Measured on **v0.8.1** (full local stack: PostgreSQL, Neo4j/Graphiti, OpenFGA, and stdio MCP on a single CPU host with warmed models, `k=5`, 1024-token budget):
+**Can a January correction cancel a May deployment?** If the plans depend on
+separate snapshots of one approval, only the January plan should be revoked.
+The [split-timeline regression check](eval/SNAPSHOT_CORRECTIONS.md) tests for
+both stale plans and unnecessary revocations on SQLite and PostgreSQL.
+
+The [PostgreSQL read study](eval/RESULTS-temporal-reads.md) follows a
+512-fact query through 1,048,576 historical snapshots. The median ledger
+read fell from 375.32 to 35.93 ms. See the [transaction tests](eval/TRANSACTION_BOUNDARIES.md)
+for what happens when a withdrawal races with a graph acknowledgement.
+Existing PostgreSQL installations should [upgrade](docs/usage.md#upgrade-an-existing-installation)
+to build the time index.
+
+[Wide retrieval](eval/RESULTS-visible-pool.md) measures the current MCP search
+path with 3,072 facts visible at once. Skipping unused local ranking when
+Graphiti filled the reranker reduced graph median latency from 5.59 to
+1.21 s and P95 from 6.18 to 4.91 s. Both backends recovered 8 of 12 target
+snapshots. The slowest queries still needed local ranking.
+
+The first three rows use **v0.8.1** with PostgreSQL, Neo4j/Graphiti, OpenFGA
+and stdio MCP on a single CPU host with warmed models, `k=5` and a 1024-token budget.
 
 | Workload | Result | Notes |
 | --- | --- | --- |
 | Controlled temporal retrieval | **60/60** positive queries (100% Recall@5) | 84 synthetic queries (60 positive, 24 negative) across 72 and 1,152 historical assertions |
 | Stale retrieval vs. session baseline | **0/789** vs. **498/816** baseline (`v0.7`); **0/792** full-stack (`v0.8.1`) | Paired 1,152-assertion session control ([v0.7](eval/RESULTS-v0.7.md)) and full MCP stack ([v0.8.1](eval/RESULTS-v0.8.1.md)) across 3 replays |
 | Full-path retrieval P95 (`v0.8.1`) | **0.762 s** (first-pass 0.806 s, repeat 0.516 s) | Single caller, CPU inference; excludes process/model startup (4.95–5.53 s) and answer generation |
-| Relevance heldout (default `v2` gate) | **47/48** positive recall (97.92%), **27/32** negative queries emptied | Blind 80-query set; cuts unrelated negative items `324 -> 15` across 3 replays ([v0.9.1](eval/RESULTS-v0.9.1.md)) |
+| Relevance heldout (default `v2` gate) | **47/48** positive recall (97.92%), **27/32** negative queries emptied | 80 previously published queries. Unrelated negative items fell `324 -> 15` across 3 replays ([v0.9.1](eval/RESULTS-v0.9.1.md)) |
 | Engineering ADR + session corpus | **14/14** positive recall, **0/54** stale/unsafe items | Non-template 16-record ADR/JSONL corpus vs. session baseline (`63/180` stale/unsafe; [v0.9.1](eval/RESULTS-v0.9.1.md)) |
 | Optional 500-question answers | **181/500** (36.2%) | Long-conversation QA scored by a local model judge |
 

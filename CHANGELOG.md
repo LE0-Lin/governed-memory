@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- Skip local ranking when 50 current graph hits fill the reranker. Store
+  cached vectors as NumPy rows and recheck shortlists before scoring.
+  Fall back sooner on refused Bolt connections. [Measurements](eval/RESULTS-visible-pool.md)
+
+- Stream temporal reads in batches and avoid transferring source documents.
+  Run `upgrade` on existing PostgreSQL ledgers to add the GiST index on
+  valid and system time. [Results](eval/RESULTS-temporal-reads.md)
+- Keep visibility checks and review previews internally consistent on
+  PostgreSQL. Check queued writers' grants after acquiring the project lock.
+- Reject corrections that would invalidate their own evidence. Prevent an old
+  graph acknowledgement from hiding a new deletion. [Replays](eval/TRANSACTION_BOUNDARIES.md)
+
+- Fix corrections to split timelines revoking plans that depend on another
+  still-current snapshot of the same approval. Dependencies on closed snapshots
+  still invalidate transitively. Existing revocations remain in force and require
+  a fresh proposal and review. No schema change is required.
+  [Regression cases](eval/SNAPSHOT_CORRECTIONS.md)
+
 ## 0.9.1
 
 - Enable the decomposed `minilm-relevance-v2` gate by default when the local

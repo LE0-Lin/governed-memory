@@ -5,19 +5,34 @@ conditions under which they were collected.
 
 ## Recorded measurements
 
+The [PostgreSQL read study](../eval/RESULTS-temporal-reads.md) times the
+authoritative ledger only. With 1,048,576 historical snapshots and 512 visible
+facts, the final median was 35.93 ms and P95 was 59.11 ms across 36 nonempty
+reads. The [transaction tests](../eval/TRANSACTION_BOUNDARIES.md) cover
+concurrent approvals, withdrawals and delayed projection acknowledgements.
+The [ranking comparison](../eval/RANKING_KERNEL.md) includes the Python/Rust
+conversion costs.
+
+The [split-timeline regression check](../eval/SNAPSHOT_CORRECTIONS.md)
+compares 15 correction ranges on SQLite and PostgreSQL. The revised ledger
+retained both descendants on 40/40 unaffected month branches, up from 20/40.
+Both versions removed both descendants on all 35 affected branches. These
+correctness checks are separate from the retrieval measurements below.
+
 | Task | Observation | Denominator and scope | Source |
 | --- | --- | --- | --- |
 | Temporal evidence selection | 60/60 positive queries recovered all gold evidence in each workload | 84 queries (60 positive, 24 negative); synthetic fixtures at 72 and 1,152 assertions | [Full-path v0.8.1](../eval/RESULTS-v0.8.1.md) |
 | Stale evidence returned | 0/792 returned items in the largest governed case | Includes three replays of the same 84 queries (not 792 independent trials) | [Saved observations](../eval/results/system-baseline-v081-2026-11-16/observations.jsonl) |
 | Stale reduction vs. session control | 498/816 -> 0/789 stale returned items | Separate v0.7 session-baseline comparison (synthetic workload) | [v0.7 study](../eval/RESULTS-v0.7.md) |
-| Relevance heldout (unfiltered / default `v2`) | **47/48** positive recall (97.92%) in both; negative queries emptied: `0/32` -> **27/32 (84.4%)** (`324 -> 15` items across 3 replays) | 80 blind synthetic queries (48 positive, 32 negative) | [v0.9.1 study](../eval/RESULTS-v0.9.1.md) |
+| Relevance heldout (unfiltered / default `v2`) | **47/48** positive recall (97.92%) in both; negative queries emptied: `0/32` -> **27/32 (84.4%)** (`324 -> 15` items across 3 replays) | 80 previously published synthetic queries (48 positive, 32 negative) | [v0.9.1 study](../eval/RESULTS-v0.9.1.md) |
 | Non-template engineering ADR + session corpus | **14/14** positive recall (100%), **0/54** stale/unsafe items, **4/6** negative queries emptied (`54 -> 9` items across 3 replays) | 16 ADR/JSONL records, 20 queries vs. session baseline (`92.9%` recall, `63/180` stale/unsafe) | [v0.9.1 study](../eval/RESULTS-v0.9.1.md) |
 | Full retrieval latency | P95 0.762 s (first-pass 0.806 s, repeat 0.516 s) | Single CPU host, 2 inference threads, one caller, warmed models, PostgreSQL + Neo4j + OpenFGA + MCP stdio, k=5, 1024 tokens (`v0.8.1` unfiltered baseline) | [Protocol and hardware](../eval/RESULTS-v0.8.1.md#final-baseline-and-source-identity) |
 | Optional long-conversation answers | 181/500 accepted by local judge (36.2%) | 500-question answer task graded by a local model | [v0.6 answer evaluation](../eval/RESULTS-v0.6.md) |
 
-Last full-path performance measurement: **v0.8.1**. Subsequent packaging and
-documentation releases verify installability and behavior without re-running the
-retrieval benchmark.
+The [visible pool study](../eval/RESULTS-visible-pool.md) measures MCP
+search with the v2 gate and 256 or 3,072 simultaneously eligible facts.
+It compares Graphiti with local ranking on identical questions. The
+v0.8.1 number above remains specific to its original temporal workload.
 
 ## Interpreting the synthetic results
 
@@ -26,8 +41,13 @@ retrieval benchmark.
   confirms rule adherence on these fixtures; the 1,152 assertions expand known
   scenario templates across cohorts rather than 1,152 independent questions, and
   three replays measure cache/timing behavior rather than independent samples.
+- **Relevance split:** The v2 thresholds were calibrated on the development
+  set. The same 80 heldout questions had already appeared in the
+  [v0.5](../eval/RESULTS-v0.5.md) and [v0.7](../eval/RESULTS-v0.7.md) studies.
+  Their published results are useful for tracking regressions. A fresh
+  generalization estimate needs unseen questions.
 - **Known quality limits:** With the default decomposed `minilm-relevance-v2`
-  gate (`MEMORY_RELEVANCE_FILTER=auto`), blind heldout negative queries empty
+  gate (`MEMORY_RELEVANCE_FILTER=auto`), heldout negative queries empty
   at 27/32 (84.4%) while preserving 47/48 (97.92%) positive recall, and
   `timelines_16` empties 24/24 negative queries with 60/60 positive recall (`59/60`
   in the smaller `timelines_1` pool). Five of 32 heldout negative queries still

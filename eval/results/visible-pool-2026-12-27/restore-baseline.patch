@@ -1,0 +1,245 @@
+--- a/src/governed_memory/embedding_cache.py
++++ b/src/governed_memory/embedding_cache.py
+@@ -23,11 +23,6 @@
+         self._hits = self._encoding_requests = self._evictions = 0
+
+     async def embed(self, client, project: str, texts: list[str]):
+-        return (await self.embed_matrix(client, project, texts)).tolist()
+-
+-    async def embed_matrix(self, client, project: str, texts: list[str]) -> np.ndarray:
+-        if not texts:
+-            return np.empty((0, getattr(client, "dimensions", 0)))
+         profile = embedding_profile(client)
+         keys = [(project, profile, hashlib.sha256(text.encode()).hexdigest()) for text in texts]
+         found, missing = {}, {}
+@@ -42,10 +37,7 @@
+             self._encoding_requests += len(missing)
+         if missing:
+             try:
+-                batch = list(missing.values())
+-                matrix = getattr(client, "create_batch_matrix", None)
+-                values = await matrix(batch) if matrix else await embed_many(client, batch)
+-                vectors = np.asarray(values, dtype=float)
++                vectors = np.asarray(await embed_many(client, list(missing.values())), dtype=float)
+             except (ValueError, TypeError):
+                 raise RuntimeError("embedder returned invalid document vectors") from None
+             dimensions = getattr(client, "dimensions", None)
+@@ -57,8 +49,9 @@
+                 or not np.isfinite(vectors).all()
+             ):
+                 raise RuntimeError("embedder returned invalid document vectors")
+-            # A view would pin the entire batch after all but one row were evicted.
+-            additions = {key: row.copy() for key, row in zip(missing, vectors, strict=True)}
++            additions = {
++                key: tuple(vector.tolist()) for key, vector in zip(missing, vectors, strict=True)
++            }
+             with self._lock:
+                 for key, vector in additions.items():
+                     self._entries[key] = vector
+@@ -68,7 +61,7 @@
+                         self._evictions += 1
+             found.update(additions)
+         # Return copies: a caller must not mutate a vector held by another request.
+-        return np.stack([found[key] for key in keys])
++        return [list(found[key]) for key in keys]
+
+     def info(self):
+         """Operator/test diagnostics; never expose global occupancy through an agent tool."""
+--- a/src/governed_memory/graph_adapter.py
++++ b/src/governed_memory/graph_adapter.py
+@@ -100,16 +100,15 @@
+     async def rank(self, query: str, project: str, allowed_ids: list[str], limit: int) -> list[str]:
+         if not allowed_ids:
+             return []
+-        # Use an implicit read here. Managed retries can block ledger fallback for a minute.
+-        async with self.graph.driver.session() as session:
+-            records = await session.run(
+-                "MATCH ()-[e:RELATES_TO]->() WHERE e.uuid IN $ids AND e.group_id=$project "
+-                "AND e.embedding_profile=$profile RETURN e.uuid AS uuid",
+-                ids=allowed_ids,
+-                project=project,
+-                profile=self.embedding_profile,
+-            )
+-            permitted = {record["uuid"] async for record in records}
++        # Check the stored model profile explicitly before querying the shared vector index.
++        records, _, _ = await self.graph.driver.execute_query(
++            "MATCH ()-[e:RELATES_TO]->() WHERE e.uuid IN $ids AND e.group_id=$project "
++            "AND e.embedding_profile=$profile RETURN e.uuid AS uuid",
++            ids=allowed_ids,
++            project=project,
++            profile=self.embedding_profile,
++        )
++        permitted = {record["uuid"] for record in records}
+         if not permitted:
+             return []
+         # Push down authority-derived permissions AND bitemporal eligibility before retrieval.
+--- a/src/governed_memory/local_models.py
++++ b/src/governed_memory/local_models.py
+@@ -69,10 +69,6 @@
+     async def create_batch(self, input_data_list):
+         if not input_data_list:
+             return []
+-        return (await self.create_batch_matrix(input_data_list)).tolist()
+-
+-    async def create_batch_matrix(self, input_data_list):
+-        """Keep local document batches in NumPy until an external API needs lists."""
+         vectors = await asyncio.to_thread(
+             self.model.encode,
+             input_data_list,
+@@ -84,7 +80,7 @@
+         if vectors.shape != (len(input_data_list), self.native_dimensions):
+             raise RuntimeError("embedding model returned unexpected dimensions")
+         # Zero padding preserves cosine similarity while using the existing graph index width.
+-        return np.pad(vectors, ((0, 0), (0, self.dimensions - self.native_dimensions)))
++        return np.pad(vectors, ((0, 0), (0, self.dimensions - self.native_dimensions))).tolist()
+
+
+ class MiniLMReranker:
+--- a/src/governed_memory/retrieval.py
++++ b/src/governed_memory/retrieval.py
+@@ -7,8 +7,6 @@
+ from governed_memory.budget import serialize as serialize
+ from governed_memory.embedding import HashEmbedder, content_words, embed_many, words
+ from governed_memory.native import kernels
+-
+-RERANK_LIMIT = 50
+
+
+ def fusion_order(lexical, cosine, ids):
+@@ -42,7 +40,7 @@
+         projects = {item.project for item in evidence}
+         if len(projects) != 1:
+             raise ValueError("cached ranking must contain one project")
+-        vectors = await document_cache.embed_matrix(embedder, projects.pop(), texts)
++        vectors = np.array(await document_cache.embed(embedder, projects.pop(), texts))
+     # Send approved document text before awaiting unrelated query encoding. A withdrawal
+     # during query encoding must not trigger a later outbound request with stale text.
+     query_vector = np.array(await embedder.create(query))
+@@ -153,72 +151,49 @@
+         if self.graph and eligible:
+             try:
+                 ids = await self.graph.rank(
+-                    query,
+-                    project,
+-                    [e.id for e in eligible],
+-                    min(len(eligible), max(k * 4, RERANK_LIMIT)),
++                    query, project, [e.id for e in eligible], min(len(eligible), max(k * 4, 50))
+                 )
+                 lookup = {e.id: e for e in eligible}
+                 ranked = [lookup[item] for item in dict.fromkeys(ids) if item in lookup]
+                 backend = "graphiti-hybrid-rrf"
+             except Exception:
+                 backend = "ledger-fallback:graph-unavailable"
+-
+-        def refresh(items=None):
+-            selection = {} if items is None else {"memory_ids": [e.id for e in items]}
+-            return {
++        # Fill missing/stale projection hits from the same authoritative, authorized set.
++        available = {
++            e.id: e
++            for e in self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
++        }
++        ranked = [available[e.id] for e in ranked if e.id in available]
++        present = {e.id for e in ranked}
++        fill = await hybrid_rank(
++            query,
++            [available[e.id] for e in eligible if e.id in available and e.id not in present],
++            embedder,
++            ranking_backend=self.ranking_backend,
++            document_cache=self.document_cache,
++        )
++        if fill and backend == "graphiti-hybrid-rrf":
++            backend = (
++                "graphiti-hybrid-rrf+ledger-fill"
++                if ranked
++                else "ledger-fallback:projection-missing"
++            )
++        ranked += fill
++        if self.reranker and ranked:
++            # Revalidate after candidate generation, before sending text to any reranker.
++            current = {
+                 e.id: e
+-                for e in self.ledger.visible(
+-                    token, project, valid_at=valid_at, known_at=known_at, **selection
+-                )
++                for e in self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
+             }
+-
+-        # A full graph prefix leaves no slots for local hits in the cross-encoder.
+-        ready = False
+-        if self.reranker and len(ranked) >= RERANK_LIMIT:
+-            prefix = ranked[:RERANK_LIMIT]
+-            current = refresh(prefix)
+-            if len(current) == RERANK_LIMIT:
+-                ranked = [current[e.id] for e in prefix]
+-                ready = True
+-
+-        if not ready:
+-            available = refresh()
+-            ranked = [available[e.id] for e in ranked if e.id in available]
+-            present = {e.id for e in ranked}
+-            fill = await hybrid_rank(
+-                query,
+-                [available[e.id] for e in eligible if e.id in available and e.id not in present],
+-                embedder,
+-                ranking_backend=self.ranking_backend,
+-                document_cache=self.document_cache,
+-            )
+-            if fill and backend == "graphiti-hybrid-rrf":
+-                backend = (
+-                    "graphiti-hybrid-rrf+ledger-fill"
+-                    if ranked
+-                    else "ledger-fallback:projection-missing"
+-                )
+-            ranked += fill
+-            if self.reranker and ranked:
+-                # A withdrawal during encoding may promote a hit from outside the prefix.
+-                if len(ranked) > RERANK_LIMIT:
+-                    current = refresh(ranked[:RERANK_LIMIT])
+-                    if len(current) < RERANK_LIMIT:
+-                        current = refresh()
+-                else:
+-                    current = refresh()
+-                ranked = [current[e.id] for e in ranked if e.id in current][:RERANK_LIMIT]
+-
+-        if self.reranker and ranked:
++            ranked = [current[e.id] for e in ranked if e.id in current]
+             if (
+                 self.min_relevance_score is None
+                 and self.relevance_policy is None
+                 and self.rerank_cache is None
+             ):
+-                ranked = await self.reranker.rerank(query, ranked)
++                ranked = await self.reranker.rerank(query, ranked[:50])
+             else:
+-                candidates = ranked
++                candidates = ranked[:50]
+                 scores = await self._score_texts(project, query, [e.text for e in candidates])
+                 ordered = sorted(
+                     zip(candidates, scores, strict=True), key=lambda pair: (-pair[1], pair[0].id)
+@@ -261,11 +236,21 @@
+                         if self.min_relevance_score is None or score >= self.min_relevance_score
+                     ]
+         # Recheck current ACL/revocation after retrieval, before serializing any text.
+-        narrow = bool(ranked) and len(ranked) < len(eligible)
+-        refreshed = refresh(ranked if narrow else None)
+-        if narrow and not refreshed:
++        selection = {}
++        if ranked and len(ranked) < len(eligible):
++            selection["memory_ids"] = [item.id for item in ranked]
++        refreshed = {
++            e.id: e
++            for e in self.ledger.visible(
++                token, project, valid_at=valid_at, known_at=known_at, **selection
++            )
++        }
++        if selection and not refreshed:
+             # Keep the existing reason when selected hits vanish but other evidence remains.
+-            refreshed = refresh()
++            refreshed = {
++                e.id: e
++                for e in self.ledger.visible(token, project, valid_at=valid_at, known_at=known_at)
++            }
+         ranked = [refreshed[e.id] for e in ranked if e.id in refreshed]
+         results, used = self.pack(ranked, token_budget, k)
+         reason = "ok"
