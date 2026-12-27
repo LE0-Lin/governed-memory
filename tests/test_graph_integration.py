@@ -33,10 +33,10 @@ async def test_real_graph_stable_ids_hybrid_history_and_stale_source(context):
     group = "test-" + first["id"]
     original_upsert = graph.upsert
 
-    async def isolated_upsert(item):
+    async def isolated_upsert(item, **kwargs):
         from dataclasses import replace
 
-        await original_upsert(replace(item, project=group))
+        await original_upsert(replace(item, project=group), **kwargs)
 
     graph.upsert = isolated_upsert
     original_rank = graph.rank
@@ -78,7 +78,7 @@ async def test_real_graph_stable_ids_hybrid_history_and_stale_source(context):
         assert result["evidence"] == []
     finally:
         await graph.graph.driver.execute_query(
-            "MATCH (n:Entity {group_id:$group}) DETACH DELETE n",
+            "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n",
             group=group,
         )
         await graph.close()
@@ -132,8 +132,8 @@ async def test_dependency_invalidation_hides_stale_graph_then_removes_derived_ed
     group = "dependency-" + uuid4().hex
     original_upsert, original_rank = graph.upsert, graph.rank
 
-    async def upsert(item):
-        await original_upsert(replace(item, project=group))
+    async def upsert(item, **kwargs):
+        await original_upsert(replace(item, project=group), **kwargs)
 
     async def rank(query, project, ids, limit):
         return await original_rank(query, group, ids, limit)
@@ -167,7 +167,7 @@ async def test_dependency_invalidation_hides_stale_graph_then_removes_derived_ed
         assert records[0]["n"] == 0
     finally:
         await graph.graph.driver.execute_query(
-            "MATCH (n:Entity {group_id:$group}) DETACH DELETE n", group=group
+            "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n", group=group
         )
         await graph.close()
 
@@ -187,8 +187,8 @@ async def test_real_graph_retains_remaining_support_and_deletes_after_the_last_w
     graph = GraphProjection(uri, "neo4j", os.environ["GM_TEST_NEO4J_PASSWORD"])
     upsert = graph.upsert
 
-    async def isolated(item):
-        await upsert(replace(item, project=group))
+    async def isolated(item, **kwargs):
+        await upsert(replace(item, project=group), **kwargs)
 
     graph.upsert = isolated
     try:
@@ -210,6 +210,6 @@ async def test_real_graph_retains_remaining_support_and_deletes_after_the_last_w
         assert records[0]["n"] == 0
     finally:
         await graph.graph.driver.execute_query(
-            "MATCH (n:Entity {group_id:$group}) DETACH DELETE n", group=group
+            "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n", group=group
         )
         await graph.close()

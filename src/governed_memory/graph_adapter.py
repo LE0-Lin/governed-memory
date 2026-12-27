@@ -46,30 +46,59 @@ class GraphProjection:
 
     async def initialize(self):
         await self.graph.build_indices_and_constraints()
+        await self.graph.driver.execute_query(
+            "CREATE CONSTRAINT IF NOT EXISTS FOR (m:GMProjection) REQUIRE m.uuid IS UNIQUE"
+        )
 
     async def close(self):
         await self.graph.close()
 
-    async def upsert(self, item: Evidence):
-        if item.withdrawn:
-            await self.graph.driver.execute_query(
-                "MATCH ()-[e:RELATES_TO {uuid: $uuid}]->() DELETE e",
+    async def upsert(self, item: Evidence, *, generation: int = 0):
+        # Compute embeddings before taking the graph lock.
+        if not item.withdrawn:
+            nodes, edge = await self._entities(item)
+        driver = self.graph.driver
+        async with driver.transaction() as tx:
+            # Lock before reading the generation. The marker survives edge deletion.
+            result = await tx.run(
+                "MERGE (m:GMProjection {uuid: $uuid}) "
+                "ON CREATE SET m.group_id = $project "
+                "SET m._lock = true REMOVE m._lock "
+                "WITH m WHERE coalesce(m.generation, -1) <= $generation "
+                "SET m.generation = $generation RETURN m.generation",
                 uuid=item.id,
+                project=item.project,
+                generation=generation,
             )
-            return
+            if await result.single() is None:
+                return
+            if item.withdrawn:
+                await tx.run(
+                    "MATCH ()-[e:RELATES_TO {uuid: $uuid}]->() DELETE e",
+                    uuid=item.id,
+                )
+            else:
+                for node in nodes:
+                    await driver.entity_node_ops.save(driver, node, tx=tx)
+                await driver.entity_edge_ops.save(driver, edge, tx=tx)
+
+    async def _entities(self, item: Evidence):
+        nodes = []
         subject_id = stable_id(item.project, "subject", item.subject)
         # One target per snapshot prevents summaries from merging unrelated evidence.
         target_id = stable_id(item.id, "value")
         for node_id, name in ((subject_id, item.subject), (target_id, item.value)):
-            await EntityNode(
-                uuid=node_id,
-                group_id=item.project,
-                name=name,
-                name_embedding=await self.embedder.create(name),
-                labels=["Entity"],
-                summary="",
-                created_at=item.system_from,
-            ).save(self.graph.driver)
+            nodes.append(
+                EntityNode(
+                    uuid=node_id,
+                    group_id=item.project,
+                    name=name,
+                    name_embedding=await self.embedder.create(name),
+                    labels=["Entity"],
+                    summary="",
+                    created_at=item.system_from,
+                )
+            )
         edge = EntityEdge(
             uuid=item.id,
             group_id=item.project,
@@ -95,7 +124,7 @@ class GraphProjection:
                 ],
             },
         )
-        await edge.save(self.graph.driver)
+        return nodes, edge
 
     async def rank(self, query: str, project: str, allowed_ids: list[str], limit: int) -> list[str]:
         if not allowed_ids:
@@ -128,7 +157,7 @@ async def project_pending(ledger, graph, limit: int = 100, project: str | None =
     successes, failures = 0, 0
     for item, generation in ledger.pending(limit, project):
         try:
-            await graph.upsert(item)
+            await graph.upsert(item, generation=generation)
         except Exception as exc:
             ledger.mark_projection(item.id, generation, f"{type(exc).__name__}: projection failed")
             failures += 1

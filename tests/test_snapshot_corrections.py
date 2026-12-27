@@ -218,8 +218,8 @@ async def test_postgres_correction_before_and_after_real_graph_delivery(context)
     group = "correction-" + uuid4().hex
 
     class IsolatedGraph(GraphProjection):
-        async def upsert(self, item):
-            await super().upsert(replace(item, project=group))
+        async def upsert(self, item, **kwargs):
+            await super().upsert(replace(item, project=group), **kwargs)
 
         async def rank(self, query, project, allowed_ids, limit):
             return await super().rank(query, group, allowed_ids, limit)
@@ -249,6 +249,6 @@ async def test_postgres_correction_before_and_after_real_graph_delivery(context)
         assert await search_builds(server, 5, historical) == [may]
     finally:
         await graph.graph.driver.execute_query(
-            "MATCH (n:Entity {group_id:$group}) DETACH DELETE n", group=group
+            "MATCH (n:Entity|GMProjection {group_id:$group}) DETACH DELETE n", group=group
         )
         await graph.close()
