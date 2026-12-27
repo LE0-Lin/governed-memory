@@ -32,3 +32,24 @@ no newly answered negative, and no extra wrong items. Otherwise keep the
 candidate out of production. Run published relevance and engineering
 questions only as post-selection regressions. No threshold changes based
 on test or historical data. Leave v2 reproducible. No change to passages.
+
+## Candidate selected on dev
+
+Use only empty v2 relevance results. Consider short facts with an explicit
+subject span, at least the existing v1 logit floor (1.4), and one to six
+non-stopword tokens outside that span. Take the highest full score and
+keep the v2 gain requirement of 0.8 over subject alone. Drop each remaining
+token separately. Reject if any deletion improves the full logit by more
+than 0.8. The hypothesis is that a mismatched modifier can suppress the
+score, even when the rest of the query matches. Recheck the ledger and
+pack at most one additional result.
+
+The candidate is a shadow evaluation after Retriever.search on fixed
+projects fitting the 50-slot window. It reuses cached scores. It does
+not add another retrieval source. This implementation includes the cost
+of extra ledger reads. Alternate method order per question.
+
+Dev probes for v2 empty responses record full, subject, predicate/value,
+subject-deleted query against predicate/value, and subject-deleted query
+against predicate logits. The initial raw/v2 baseline used service latency.
+The paired runs use elapsed time including any shadow evaluation.
