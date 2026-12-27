@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -264,32 +265,39 @@ class Ledger:
         }
 
     def _event(self, s, candidate, actor, action, reason):
-        event_id, now = str(uuid4()), instant(self.clock())
-        s.add(
-            GovernanceEvent(
-                id=event_id,
-                candidate_id=candidate.id,
-                actor=actor,
-                action=action,
-                revision=candidate.revision,
-                occurred_at=now,
-                reason=reason,
-            )
+        audit = self._audit(candidate, actor, action, reason)
+        s.add(audit)
+        lineage.record(s, candidate, action, audit.id, audit.occurred_at)
+
+    def _audit(self, candidate, actor, action, reason):
+        return GovernanceEvent(
+            id=str(uuid4()),
+            candidate_id=candidate.id,
+            actor=actor,
+            action=action,
+            revision=candidate.revision,
+            occurred_at=instant(self.clock()),
+            reason=reason,
         )
-        lineage.record(s, candidate, action, event_id, now)
 
     @staticmethod
-    def _queue(s, version):
-        s.flush()
-        # Reopen atomically even if an old delivery completes during this write.
-        # Its error belongs to the previous generation.
-        changed = s.execute(
+    def _queue_versions(session, ids):
+        # Reopen jobs atomically even if a worker acknowledges an older
+        # generation during this transaction.
+        session.flush()
+        changed = session.execute(
             update(ProjectionJob)
-            .where(ProjectionJob.id == version.id)
+            .where(id_filter(session, ProjectionJob.id, ids))
             .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
+            .execution_options(synchronize_session=False)
         )
-        if not changed.rowcount:
-            s.add(ProjectionJob(id=version.id, completed=False, attempts=0, generation=0))
+        if changed.rowcount == 0:
+            session.add_all(ProjectionJob(id=key) for key in ids)
+        elif changed.rowcount != len(ids):
+            existing = session.scalars(
+                select(ProjectionJob.id).where(id_filter(session, ProjectionJob.id, ids))
+            )
+            session.add_all(ProjectionJob(id=key) for key in ids.difference(existing))
 
     def _insert_version(self, s, c, start, end, now, *, original=None):
         v = FactVersion(
@@ -305,7 +313,7 @@ class Ledger:
             system_until=None,
         )
         s.add(v)
-        self._queue(s, v)
+        self._queue_versions(s, {v.id})
         lineage.record(s, c, "snapshot_created", str(uuid4()), now, version=v)
         return v
 
@@ -480,22 +488,20 @@ class Ledger:
             )
 
     def _queue_candidates(self, session, candidate_ids, *, bump_heads=False):
-        versions = list(
-            session.scalars(
-                select(FactVersion).where(
-                    id_filter(session, FactVersion.candidate_id, candidate_ids)
-                )
+        versions = session.execute(
+            select(FactVersion.id, FactVersion.fact_id).where(
+                id_filter(session, FactVersion.candidate_id, candidate_ids)
             )
-        )
-        if bump_heads and versions:
+        ).all()
+        if not versions:
+            return
+        if bump_heads:
             session.execute(
                 update(FactHead)
                 .where(id_filter(session, FactHead.fact_id, {v.fact_id for v in versions}))
                 .values(revision=FactHead.revision + 1)
             )
-        # Reviews also lock the fact head before the outbox. Keep that order on withdrawal.
-        for version in versions:
-            self._queue(session, version)
+        self._queue_versions(session, {v.id for v in versions})
 
     def _invalidate_dependents(
         self,
@@ -559,26 +565,66 @@ class Ledger:
             frontier = children
         if replacement_id in affected:
             raise Conflict("correction would invalidate its own evidence")
-        invalidated = 0
-        for identifier in sorted(affected):
-            child = session.get(Candidate, identifier)
-            if child.state not in {"proposed", "active", "superseded"}:
-                continue
-            target = "rejected" if child.state == "proposed" else "revoked"
-            self._set_state(session, child, target, child.revision, child.protected)
-            self._event(
-                session, child, actor.id, target, "dependency changed; review a new derivation"
+        if not affected:
+            return 0
+        children = self._transition_dependents(session, affected)
+        if not children:
+            return 0
+        changes = [
+            (
+                child,
+                self._audit(
+                    child, actor.id, child.state, "dependency changed; review a new derivation"
+                ),
             )
-            supports = list(
-                session.scalars(
-                    select(SourceSupport.candidate_id).where(
-                        SourceSupport.evidence_candidate_id == child.id
+            for child in children
+        ]
+        session.add_all(audit for _, audit in changes)
+        lineage.record_cascade(session, changes)
+        supports = dict(
+            session.execute(
+                select(SourceSupport.evidence_candidate_id, SourceSupport.candidate_id).where(
+                    id_filter(
+                        session, SourceSupport.evidence_candidate_id, [c.id for c in children]
                     )
                 )
-            )
-            self._queue_candidates(session, [child.id, *supports], bump_heads=True)
-            invalidated += 1
-        return invalidated
+            ).all()
+        )
+        # Advance each head once per invalidated assertion with snapshots.
+        # Two historical assertions of the same fact need separate bumps.
+        seen, batches = Counter(), defaultdict(list)
+        for child in children:
+            group = batches[seen[child.fact_id]]
+            seen[child.fact_id] += 1
+            group.append(child.id)
+            if child.id in supports:
+                group.append(supports[child.id])
+        for group in batches.values():
+            self._queue_candidates(session, group, bump_heads=True)
+        return len(children)
+
+    def _transition_dependents(self, session, affected):
+        eligible = (
+            id_filter(session, Candidate.id, affected),
+            Candidate.state.in_(("proposed", "active", "superseded")),
+        )
+        if self.engine.dialect.name == "postgresql":
+            # The exclusive project lock covers discovery and this update.
+            return session.scalars(
+                update(Candidate)
+                .where(*eligible)
+                .values(
+                    state=case((Candidate.state == "proposed", "rejected"), else_="revoked"),
+                    revision=Candidate.revision + 1,
+                )
+                .returning(Candidate)
+                .execution_options(populate_existing=True, synchronize_session=False)
+            ).all()
+        children = session.scalars(select(Candidate).where(*eligible)).all()
+        for child in children:
+            target = "rejected" if child.state == "proposed" else "revoked"
+            self._set_state(session, child, target, child.revision, child.protected)
+        return children
 
     @staticmethod
     def _is_protected(session, fact_id):
@@ -645,7 +691,7 @@ class Ledger:
             prior = session.get(Candidate, old.candidate_id)
             self._source_access(session.get(Source, old.source_id), actor)
             old.system_until = now
-            self._queue(session, old)
+            self._queue_versions(session, {old.id})
             lineage.record(session, prior, "snapshot_superseded", str(uuid4()), now, version=old)
             if old.valid_from < candidate.valid_from:
                 self._insert_version(
@@ -889,8 +935,9 @@ class Ledger:
     def requeue(self, token: str, project: str):
         with Session(self.engine) as s, s.begin():
             self._writer(s, token, project, ("admin",))
-            for version in s.scalars(select(FactVersion).where(FactVersion.project == project)):
-                self._queue(s, version)
+            versions = s.scalars(select(FactVersion.id).where(FactVersion.project == project))
+            for batch in versions.partitions(1024):
+                self._queue_versions(s, set(batch))
 
     def preview(self, token: str, project: str, candidate_id: str):
         with Session(self._read_engine) as s:

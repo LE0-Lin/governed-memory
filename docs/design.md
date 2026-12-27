@@ -48,7 +48,12 @@ slice with identical text cannot take its place without review. Revoking a
 whole assertion or withdrawing a bound source still reaches every affected
 slice. The change does not reactivate previously revoked plans.
 
-See the [calendar cases and replay instructions](../eval/SNAPSHOT_CORRECTIONS.md).
+On PostgreSQL the project lock covers discovery, the state update and
+both outboxes. Invalidation uses the updated revisions to write one audit
+record and one lineage event per changed candidate. Multiple paths to the
+same candidate trigger one transition. Distinct historical candidates of
+one fact can each advance the head. See the [calendar cases](../eval/SNAPSHOT_CORRECTIONS.md)
+and [approval measurements](../eval/RESULTS-approval.md).
 
 A replacement can indirectly depend on what it retires. For example, a
 driver plan cites the approved database, then a proposal cites the driver
