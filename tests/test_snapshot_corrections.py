@@ -282,3 +282,65 @@ def test_reverse_indexes_and_recursive_walk_on_existing_slices(context):
         assert ledger._walk_dependents(session, [], closed) == expected
         assert snapshot_descendants(session, closed) == expected
         assert snapshot_descendants(session, [parents[5].id]) == {sibling["id"]}
+
+
+def test_recompute_split_descendants_across_knowledge_times(context):
+    ledger, clock, _ = context
+    approvals = []
+
+    def record(subject, value, start, stop, *inputs):
+        candidate = approve(context, stage(context, subject, value, start, stop, *inputs))
+        approvals.append((clock(), subject, start, stop, candidate["id"], inputs))
+        return candidate["id"]
+
+    record("python", "base", 1, 6)
+    root = view(context, 1)["python"].id
+    build = record("build", "base", 1, 6, root)
+    original = view(context, 1)["build"].id
+    old = record("legacy", "ship", 1, 2, original)
+    before_split = clock()
+    for month in (2, 4):
+        record("build", "independent", month, month + 1)
+    owners = {root: approvals[0][4], original: build}
+    for month in MONTHS:
+        item = view(context, month)["build"]
+        owners[item.id] = item.candidate_id
+        record("deploy", "ship", month, month + 1, item.id)
+    before_loss = clock()
+
+    def check(closed):
+        # Replay every approval in commit order. Current withdrawals also
+        # suppress results at earlier knowledge times.
+        lost = set()
+        for _, _, _, _, identifier, inputs in approvals:
+            if any(v in closed or owners[v] in lost for v in inputs):
+                lost.add(identifier)
+        with Session(ledger.engine) as session:
+            assert (
+                set(session.scalars(select(Candidate.id).where(Candidate.state == "revoked")))
+                == lost
+            )
+        for known in {before_split, before_loss, clock()}:
+            for month in MONTHS:
+                latest = {
+                    subject: identifier
+                    for when, subject, start, stop, identifier, _ in approvals
+                    if when <= known and start <= month < stop
+                }
+                expected = {s: i for s, i in latest.items() if i not in lost}
+                assert {
+                    s: r.candidate_id for s, r in view(context, month, known).items()
+                } == expected
+        return lost
+
+    assert check({original}) == {old}
+    if ledger.engine.dialect.name == "postgresql":
+        from governed_memory.dependencies import snapshot_descendants
+
+        with Session(ledger.engine) as session:
+            closure = snapshot_descendants(session, [root])
+    record("python", "patch", 2, 4)
+    lost = check({original, root})
+    assert build in lost
+    if ledger.engine.dialect.name == "postgresql":
+        assert closure == lost

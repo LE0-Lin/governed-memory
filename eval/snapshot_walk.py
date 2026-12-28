@@ -7,15 +7,16 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from eval.dependency_graph import CASES, fixture, indexes, key, levels, plans, recompute, recursive
+from eval.history_plans import BASE
 from eval.write_locks import isolated
-from governed_memory.dependencies import snapshot_descendants
 
 
 def snapshot(session, kind, identifier):
-    return snapshot_descendants(session, [identifier])
+    return set(session.scalars(text(BASE.replace("$1", ":ids")), {"ids": [identifier]}))
 
 
 def run(path):

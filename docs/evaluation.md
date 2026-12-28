@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Prepared correction plans](../eval/RESULTS-history.md) isolate history
+depth, batch size and skew at fixed closure size.
+
 [Dependency traversal](../eval/RESULTS-dag.md) compares reverse indexes,
 level queries and two recursive plans against full recomputation at 10K
 and 1M edges.
