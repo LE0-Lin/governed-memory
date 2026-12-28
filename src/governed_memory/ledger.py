@@ -942,8 +942,10 @@ class Ledger:
         with Session(self.engine) as s, s.begin():
             job = s.get(ProjectionJob, version_id, with_for_update=True)
             job.attempts += 1
-            job.completed = error is None and job.generation == generation
-            if job.generation == generation:
+            # Success is final for a generation. A delayed failure from a
+            # duplicate delivery must not undo it.
+            if job.generation == generation and not job.completed:
+                job.completed = error is None
                 job.error = error
 
     def requeue(self, token: str, project: str):

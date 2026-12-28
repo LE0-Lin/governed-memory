@@ -59,3 +59,18 @@ def test_new_generation_does_not_inherit_retry_priority(context):
         job = session.get(ProjectionJob, item.id)
         assert job.error is None
         assert job.attempts == 2
+
+
+@pytest.mark.parametrize(
+    ("stale", "late"), [(True, None), (True, "lost response"), (False, "duplicate failure")]
+)
+def test_completed_deletion_stays_complete_after_late_receipts(context, stale, late):
+    ledger, _, tokens = context
+    root = approve(context, propose(context))
+    [(old, generation)] = ledger.pending()
+    ledger.withdraw_source(tokens["admin"], "demo", root["source_id"])
+    [(deletion, current)] = ledger.pending()
+    assert deletion.withdrawn and current > generation
+    ledger.mark_projection(old.id, current, None)
+    ledger.mark_projection(old.id, generation if stale else current, late)
+    assert not ledger.pending()
