@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Candidate reverse lookups](../eval/RESULTS-reverse.md) compare three
+access paths, WAL, storage and upgrade costs.
+
 [Prepared correction plans](../eval/RESULTS-history.md) isolate history
 depth, batch size and skew at fixed closure size.
 

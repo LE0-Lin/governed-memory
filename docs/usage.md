@@ -99,8 +99,13 @@ running the range predicates on an old schema without this index.
 
 PostgreSQL `init` and `upgrade` also build separate B-tree indexes on
 `memory_dependencies.parent_version_id` and `memory_dependencies.source_id`.
-Schedule an upgrade window for existing ledgers because these builds can
-block writers. Run `ANALYZE memory_dependencies` after bulk imports.
+Before starting the new PostgreSQL service, run `upgrade` in a maintenance
+window. It fills and indexes `memory_dependencies.parent_candidate_id`
+from the exact parent version, then maintains it on insert. The first
+backfill holds an exclusive table lock through commit. Allow room for old
+row versions and WAL in addition to the steady-state index footprint.
+Run `ANALYZE memory_dependencies` after upgrading or loading data.
+See [measured upgrade costs](../eval/RESULTS-reverse.md).
 
 Stop older projection workers before upgrading. They can bypass the new
 generation check. Graph initialization creates a uniqueness constraint on

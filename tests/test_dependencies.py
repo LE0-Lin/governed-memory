@@ -207,3 +207,56 @@ def test_postgres_dependency_approval_racing_with_withdrawal_cannot_remain_activ
     assert ledger.visible(tokens["reader"], "demo") == []
     with Session(ledger.engine) as session:
         assert session.get(Candidate, child["id"]).state in {"rejected", "revoked"}
+
+
+@pytest.mark.integration
+def test_dependency_owner_upgrade_is_atomic_and_derived(context):
+    from sqlalchemy import event
+
+    ledger, _, _ = context
+    engine = ledger.engine
+    if engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL edge ownership")
+    root = approve(context, propose(context))
+    child = approve(context, derive(context, root))
+    leaf = derive(context, child, "application")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TRIGGER bind_dependency_owner ON memory_dependencies")
+        conn.exec_driver_sql("ALTER TABLE memory_dependencies DROP COLUMN parent_candidate_id")
+
+    def fail_after_backfill(conn, cursor, statement, *args):
+        if "CREATE INDEX IF NOT EXISTS ix_memory_dependencies_parent_candidate_id" in statement:
+            raise RuntimeError("interrupted migration")
+
+    event.listen(engine, "before_cursor_execute", fail_after_backfill)
+    try:
+        with pytest.raises(RuntimeError, match="interrupted migration"):
+            initialize(engine)
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_after_backfill)
+    with pytest.raises(RuntimeError, match="upgrade"):
+        require_current_schema(engine)
+    with pytest.raises(DatabaseError, match="append-only"), engine.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM memory_dependencies")
+
+    initialize(engine)
+    initialize(engine)
+    require_current_schema(engine)
+    pairs = text("SELECT candidate_id,parent_candidate_id FROM memory_dependencies")
+    expected = {child["id"]: root["id"], leaf["id"]: child["id"]}
+    with engine.connect() as conn:
+        assert dict(conn.execute(pairs).all()) == expected
+        # Even a raw writer supplying the wrong owner cannot redirect a cascade.
+        actual = conn.scalar(
+            text("""INSERT INTO memory_dependencies
+            (candidate_id,parent_version_id,source_id,parent_revision,parent_candidate_id)
+            SELECT :leaf,parent_version_id,source_id,parent_revision,CAST(:child AS varchar)
+            FROM memory_dependencies WHERE candidate_id=:child
+            RETURNING parent_candidate_id"""),
+            {"leaf": leaf["id"], "child": child["id"]},
+        )
+        assert actual == root["id"]
+        conn.rollback()
+        assert dict(conn.execute(pairs).all()) == expected
+    with pytest.raises(DatabaseError, match="append-only"), engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE memory_dependencies SET parent_candidate_id=candidate_id")

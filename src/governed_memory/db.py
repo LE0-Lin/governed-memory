@@ -57,10 +57,43 @@ def require_current_schema(engine):
         "entity_resolutions",
         "lineage_events",
         "lineage_deliveries",
-    }.issubset(inspect(engine).get_table_names()):
+    }.issubset(inspect(engine).get_table_names()) or (
+        engine.dialect.name == "postgresql" and not _has_dependency_owner(engine)
+    ):
         raise RuntimeError(
             "initialize an empty ledger with init, or run operator upgrade for existing data"
         )
+
+
+def _has_dependency_owner(bind):
+    return any(
+        column["name"] == "parent_candidate_id"
+        for column in inspect(bind).get_columns("memory_dependencies")
+    )
+
+
+def _index_dependency_owners(conn):
+    sql = conn.exec_driver_sql
+    if not _has_dependency_owner(conn):
+        # ALTER holds the exclusive lock until initialize restores the audit
+        # trigger and commits. A failed backfill rolls back the DDL as well.
+        sql("ALTER TABLE memory_dependencies ADD COLUMN parent_candidate_id varchar(36)")
+        sql("DROP TRIGGER IF EXISTS immutable_audit ON memory_dependencies")
+        sql("""UPDATE memory_dependencies d SET parent_candidate_id = v.candidate_id
+            FROM fact_versions v WHERE v.id = d.parent_version_id""")
+        sql("ALTER TABLE memory_dependencies ALTER COLUMN parent_candidate_id SET NOT NULL")
+    sql("""CREATE INDEX IF NOT EXISTS ix_memory_dependencies_parent_candidate_id
+        ON memory_dependencies (parent_candidate_id)""")
+    # Fact version ownership is immutable. Derive it even for older writers.
+    sql("""CREATE OR REPLACE FUNCTION bind_dependency_owner() RETURNS trigger AS $$
+        BEGIN
+            SELECT candidate_id INTO NEW.parent_candidate_id FROM fact_versions
+            WHERE id = NEW.parent_version_id;
+            RETURN NEW;
+        END $$ LANGUAGE plpgsql""")
+    sql("DROP TRIGGER IF EXISTS bind_dependency_owner ON memory_dependencies")
+    sql("""CREATE TRIGGER bind_dependency_owner BEFORE INSERT ON memory_dependencies
+        FOR EACH ROW EXECUTE FUNCTION bind_dependency_owner()""")
 
 
 def initialize(engine):
@@ -86,6 +119,7 @@ def initialize(engine):
                     """)
                     )
         elif engine.dialect.name == "postgresql":
+            _index_dependency_owners(conn)
             # The dependency primary key starts with the child. Corrections
             # and source withdrawals enter the graph from the other side.
             conn.exec_driver_sql(

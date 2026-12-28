@@ -8,7 +8,6 @@ from time import perf_counter
 
 from eval.dependency_graph import fixture, key
 from eval.write_locks import isolated
-from governed_memory.dependencies import _SNAPSHOT_WALK
 
 BASE = """WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
     SELECT NULL::varchar, unnest(CAST($1 AS varchar[]))
@@ -43,7 +42,23 @@ CHILD = """WITH RECURSIVE lost(id) AS (
     ) d
 )
 SELECT id FROM lost"""
-BATCH = str(_SNAPSHOT_WALK).replace("CAST(:ids AS varchar[])", "$1")
+BATCH = """WITH RECURSIVE lost(id) AS (
+    SELECT NULL::varchar
+    UNION
+    SELECT child.candidate_id FROM lost
+    CROSS JOIN LATERAL (
+        SELECT candidate_id FROM memory_dependencies
+        WHERE lost.id IS NULL AND parent_version_id = ANY($1)
+        UNION ALL
+        SELECT d.candidate_id FROM fact_versions v
+        CROSS JOIN LATERAL (
+            SELECT candidate_id FROM memory_dependencies
+            WHERE parent_version_id = v.id OFFSET 0
+        ) d
+        WHERE v.candidate_id = lost.id
+    ) child
+)
+SELECT id FROM lost WHERE id IS NOT NULL"""
 TRIALS = {
     "base": {"original": BASE},
     "compare": {"original": BASE, "pair_walk": PAIR, "child_walk": CHILD},
