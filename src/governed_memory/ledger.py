@@ -487,7 +487,39 @@ class Ledger:
                 for identifier in revoked_supports
             )
 
+    @staticmethod
+    def _queue_postgres_candidates(session, candidate_ids, bump_heads):
+        # Keep version IDs on the server, including old slices whose graph
+        # edges must be removed. Acknowledgements can race the generation bump.
+        session.flush()
+        params = {"ids": list(candidate_ids)}
+        if bump_heads:
+            session.execute(
+                text("""UPDATE fact_heads SET revision = revision + 1
+                    WHERE fact_id IN (SELECT fact_id FROM fact_versions
+                        WHERE candidate_id = ANY(CAST(:ids AS varchar[])))"""),
+                params,
+            )
+        session.execute(
+            text("""UPDATE projection_jobs j SET completed = false, error = NULL,
+                    generation = j.generation + 1
+                FROM fact_versions v WHERE j.id = v.id
+                AND v.candidate_id = ANY(CAST(:ids AS varchar[]))"""),
+            params,
+        )
+        # The project writer lock serializes job creation and rebuilds.
+        # Workers only acknowledge existing rows. Repair gaps at generation 0.
+        session.execute(
+            text("""INSERT INTO projection_jobs (id, attempts, generation, completed)
+                SELECT v.id, 0, 0, false FROM fact_versions v
+                WHERE v.candidate_id = ANY(CAST(:ids AS varchar[]))
+                AND NOT EXISTS (SELECT 1 FROM projection_jobs j WHERE j.id = v.id)"""),
+            params,
+        )
+
     def _queue_candidates(self, session, candidate_ids, *, bump_heads=False):
+        if self.engine.dialect.name == "postgresql":
+            return self._queue_postgres_candidates(session, candidate_ids, bump_heads)
         versions = session.execute(
             select(FactVersion.id, FactVersion.fact_id).where(
                 id_filter(session, FactVersion.candidate_id, candidate_ids)
@@ -699,14 +731,14 @@ class Ledger:
                 )
             )
         )
+        closures = []
         for old in current:
             if now <= old.system_from:
                 raise Conflict("approval time must advance beyond previous fact version")
             prior = session.get(Candidate, old.candidate_id)
             self._source_access(session.get(Source, old.source_id), actor)
             old.system_until = now
-            self._queue_versions(session, {old.id})
-            lineage.record(session, prior, "snapshot_superseded", str(uuid4()), now, version=old)
+            closures.append((prior, old))
             if old.valid_from < candidate.valid_from:
                 self._insert_version(
                     session, prior, old.valid_from, candidate.valid_from, now, original=old
@@ -722,12 +754,15 @@ class Ledger:
                 prior.revision += 1
                 self._event(session, prior, actor.id, "superseded", f"replaced by {candidate.id}")
         if current:
+            closed_ids = {old.id for old in current}
+            self._queue_versions(session, closed_ids)
+            lineage.record_closures(session, closures, now)
             self._invalidate_dependents(
                 session,
                 [],
                 actor,
                 now,
-                closed_snapshots=[old.id for old in current],
+                closed_snapshots=closed_ids,
                 replacement_id=candidate.id,
             )
         self._insert_version(session, candidate, candidate.valid_from, candidate.valid_until, now)

@@ -1,6 +1,7 @@
 """Transactional OpenLineage outbox. Network failures never roll back approved memory."""
 
 from collections import defaultdict
+from uuid import uuid4
 
 import httpx
 from sqlalchemy import select
@@ -51,15 +52,34 @@ def record(session, candidate, action, event_id, now, *, version=None, extra_inp
     session.add(LineageDelivery(id=event_id, completed=False, attempts=0))
 
 
-def record_cascade(session, changes):
-    parents, snapshots = defaultdict(list), defaultdict(list)
-    ids = [child.id for child, _ in changes]
+def _parents(session, ids):
+    parents = defaultdict(list)
     for key, parent in session.execute(
         select(MemoryDependency.candidate_id, MemoryDependency.parent_version_id).where(
             id_filter(session, MemoryDependency.candidate_id, ids)
         )
     ):
         parents[key].append(parent)
+    return parents
+
+
+def record_closures(session, closures, now):
+    parents = _parents(session, {candidate.id for candidate, _ in closures})
+    events = [
+        _event(
+            candidate, "snapshot_superseded", str(uuid4()), now, parents[candidate.id], (), version
+        )
+        for candidate, version in closures
+    ]
+    session.add_all(events)
+    session.flush()
+    session.add_all(LineageDelivery(id=event.id) for event in events)
+
+
+def record_cascade(session, changes):
+    ids = [child.id for child, _ in changes]
+    parents = _parents(session, ids)
+    snapshots = defaultdict(list)
     for key, snapshot in session.execute(
         select(FactVersion.candidate_id, FactVersion.id).where(
             id_filter(session, FactVersion.candidate_id, ids)
