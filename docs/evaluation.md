@@ -19,6 +19,10 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[The approval write study](../eval/RESULTS-commit.md) covers complete
+commits with existing and missing graph jobs, project lock duration,
+audit and lineage writes, and PostgreSQL WAL.
+
 [Candidate reverse lookups](../eval/RESULTS-reverse.md) compare three
 access paths, WAL, storage and upgrade costs.
 
