@@ -8,7 +8,7 @@ from time import perf_counter
 
 from eval.dependency_graph import fixture, key
 from eval.write_locks import isolated
-
+from governed_memory.dependencies import _SNAPSHOT_WALK
 
 BASE = """WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
     SELECT NULL::varchar, unnest(CAST($1 AS varchar[]))
@@ -43,7 +43,13 @@ CHILD = """WITH RECURSIVE lost(id) AS (
     ) d
 )
 SELECT id FROM lost"""
-METHODS = {"original": BASE, "pair_walk": PAIR, "child_walk": CHILD}
+BATCH = str(_SNAPSHOT_WALK).replace("CAST(:ids AS varchar[])", "$1")
+TRIALS = {
+    "base": {"original": BASE},
+    "compare": {"original": BASE, "pair_walk": PAIR, "child_walk": CHILD},
+    "anchor": {"pair_walk": PAIR, "batch_walk": BATCH},
+    "final": {"original": BASE, "batch_walk": BATCH},
+}
 
 
 def setup(sql):
@@ -93,11 +99,11 @@ def assign(sql, n, hot):
     return roots, lost
 
 
-def measure(sql, out, h, n, hot, mode, roots, lost):
+def measure(methods, sql, out, h, n, hot, mode, roots, lost):
     sql("SET plan_cache_mode=" + ("auto" if mode == "auto" else "force_" + mode + "_plan"))
-    names = list(METHODS)
+    names = list(methods)
     samples = {name: [] for name in names}
-    for name, query in METHODS.items():
+    for name, query in methods.items():
         sql(f"PREPARE {name}(varchar[]) AS " + query)
     # Only synthetic hexadecimal keys from key() enter EXECUTE.
     args = "(ARRAY[" + ",".join("'" + k + "'" for k in roots) + "])"
@@ -127,7 +133,10 @@ def measure(sql, out, h, n, hot, mode, roots, lost):
     print(h, n, hot, mode, *[median(v) for v in samples.values()], flush=True)
 
 
-def run(out):
+def run(out, trial):
+    modes = {"base": ("custom", "generic"), "final": ("auto",)}.get(
+        trial, ("custom", "generic", "auto")
+    )
     with isolated(os.environ["GM_EVAL_DATABASE_URL"], 1) as (engine, _, _):
         fixture(engine, 100000)
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
@@ -138,10 +147,11 @@ def run(out):
                 histories(sql, h)
                 for n, hot in [(1, False), (16, False), (16, True), (256, False), (256, True)]:
                     roots, lost = assign(sql, n, hot)
-                    for mode in ("custom", "generic", "auto"):
-                        measure(sql, out, h, n, hot, mode, roots, lost)
+                    for mode in modes:
+                        measure(TRIALS[trial], sql, out, h, n, hot, mode, roots, lost)
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1], "x", encoding="utf8", newline="\n") as out:
-        run(out)
+    trial, path = sys.argv[1:]
+    with open(path, "x", encoding="utf8", newline="\n") as out:
+        run(out, trial)

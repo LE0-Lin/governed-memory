@@ -16,3 +16,11 @@ buffers separately. Compare ID sets on every call to a forward pass over
 all stored edges. Retain baseline and alternatives. Require improvements
 on large batches without a substantial single-root regression. Keep exact
 closed roots and all downstream versions, including historical references.
+
+After the baseline, compare the original with correlated pair and child
+walks, rotating all three methods. Also test automatic plans with the
+same preparation and call counts. Compare the pair walk with a single
+synthetic batch seed in a second trial. Exploratory trials may overlap.
+Finally run the original and selected batch SQL alone in automatic mode
+on a fresh fixture, alternating method order. Use this last trial for
+latency comparisons. Leave JIT and cost settings at their defaults.
