@@ -133,7 +133,15 @@ Withdrawing one source suppresses only that source. The assertion remains visibl
 Approval and outbox jobs commit in one SQL transaction. Jobs keep attempts,
 generation and completion state. Failed graph operations retain pending work.
 Requeueing increments the generation and clears completion in the same
-SQL update. An old delivery cannot acknowledge a newer generation. See the
+SQL update. Late receipts count as attempts. They cannot change a newer
+generation or reopen a successful delivery of the same generation.
+
+A withdrawn assertion can have edges for closed historical versions.
+PostgreSQL uses the project writer lock to serialize creation and repair,
+updates jobs directly from matching versions, then inserts missing jobs
+at generation zero. Worker acknowledgements can still race the update.
+Each superseded slice keeps its own lineage event and delivery record.
+See the [approval write profile](../eval/RESULTS-commit.md) and the
 [concurrent withdrawal replay](../eval/TRANSACTION_BOUNDARIES.md). Replays upsert
 the same edge UUID. Use one worker per graph and `--rebuild` to repopulate a
 fresh graph.

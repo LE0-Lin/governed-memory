@@ -155,3 +155,24 @@ def test_postgres_cascade_crosses_array_parameter_boundary(engine, monkeypatch):
     ledger = study.Ledger(engine, lambda: study.NOW)
     ledger.decide(tokens[0], study.PROJECT, keys[0], "approve", 0, reason="large", expected_head=1)
     study.verify(engine, data)
+
+
+def test_correction_reopens_and_repairs_missing_jobs(context):
+    ledger, _, _ = context
+    root = approve(context, propose(context))
+    build = approve(context, derive(context, root))
+    existing = next(item for item, _ in ledger.pending() if item.candidate_id == build["id"])
+    ledger.mark_projection(existing.id, 0, "network")
+    other = approve(context, derive(context, root, "other"))
+    missing = next(item for item, _ in ledger.pending() if item.candidate_id == other["id"])
+    with Session(ledger.engine) as session, session.begin():
+        session.delete(session.get(ProjectionJob, missing.id))
+
+    approve(context, propose(context, "PostgreSQL"))
+    with Session(ledger.engine) as session:
+        retried = session.get(ProjectionJob, existing.id)
+        restored = session.get(ProjectionJob, missing.id)
+        assert (retried.generation, retried.attempts, retried.error) == (1, 1, None)
+        assert (restored.generation, restored.attempts, restored.error) == (0, 0, None)
+    withdrawn = {item.id for item, _ in ledger.pending(project="demo") if item.withdrawn}
+    assert {existing.id, missing.id} <= withdrawn

@@ -65,6 +65,9 @@ async def test_late_write_without_ack_after_completed_withdrawal(context, projec
     # A commits in Neo4j and dies before mark_projection. Restart the drain.
     await graph.upsert(stale, generation=generation)
     assert await project_pending(ledger, graph) == {"projected": 0, "failed": 0}
+    # A different worker can still acknowledge the old batch after restart.
+    ledger.mark_projection(stale.id, generation, None)
+    assert await project_pending(ledger, graph) == {"projected": 0, "failed": 0}
     assert ledger.visible(tokens["agent"], "demo") == []
     assert await counts(graph, group) == (3, 0)
 

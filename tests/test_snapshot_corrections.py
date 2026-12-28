@@ -344,3 +344,29 @@ def test_recompute_split_descendants_across_knowledge_times(context):
     assert build in lost
     if ledger.engine.dialect.name == "postgresql":
         assert closure == lost
+
+
+def test_closed_slices_keep_individual_lineage_inputs(context):
+    ledger, _, _ = context
+    approve(context, stage(context, "python", "3.12", 1, 6))
+    parent = view(context, 1)["python"]
+    approve(context, stage(context, "build", "compile", 1, 6, parent.id))
+    approve(context, stage(context, "build", "independent", 2, 4))
+    slices = {m: view(context, m)["build"] for m in (1, 2, 4)}
+    approve(context, stage(context, "build", "replace", 1, 6))
+    expected = {
+        "snapshot/" + item.id: ([] if m == 2 else ["snapshot/" + parent.id])
+        for m, item in slices.items()
+    }
+    with Session(ledger.engine) as session:
+        actual = []
+        for event in session.scalars(select(LineageEvent)):
+            payload = event.payload
+            if payload["job"]["name"] != "memory.snapshot_superseded":
+                continue
+            (output,) = payload["outputs"]
+            if output["name"] in expected:
+                inputs = [entry["name"] for entry in payload["inputs"]]
+                actual.append((output["name"], [v for v in inputs if v.startswith("snapshot/")]))
+        assert len(actual) == len(expected)
+        assert dict(actual) == expected
