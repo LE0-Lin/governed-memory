@@ -7,20 +7,31 @@ from governed_memory.errors import Conflict, Denied
 from governed_memory.evidence import approved_source_map, approved_sources
 from governed_memory.models import Candidate, FactVersion, MemoryDependency
 
-_SNAPSHOT_WALK = text("""WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
-    SELECT NULL::varchar, unnest(CAST(:ids AS varchar[]))
+# NULL represents the entire batch. Only that row reads the exact closed
+# slices. Each real candidate expands once across all of its versions.
+# OFFSET 0 keeps the edge lookup correlated on PostgreSQL 17. Flattening
+# this join can scan all edges at every depth (eval/RESULTS-history.md).
+_SNAPSHOT_WALK = text("""WITH RECURSIVE lost(id) AS (
+    SELECT NULL::varchar
     UNION
-    SELECT d.candidate_id, v.id FROM lost
-    JOIN memory_dependencies d ON d.parent_version_id = lost.snapshot_id
-    LEFT JOIN fact_versions v ON v.candidate_id = d.candidate_id
+    SELECT child.candidate_id FROM lost
+    CROSS JOIN LATERAL (
+        SELECT candidate_id FROM memory_dependencies
+        WHERE lost.id IS NULL AND parent_version_id = ANY(CAST(:ids AS varchar[]))
+        UNION ALL
+        SELECT d.candidate_id FROM fact_versions v
+        CROSS JOIN LATERAL (
+            SELECT candidate_id FROM memory_dependencies
+            WHERE parent_version_id = v.id OFFSET 0
+        ) d
+        WHERE v.candidate_id = lost.id
+    ) child
 )
-SELECT DISTINCT candidate_id FROM lost WHERE candidate_id IS NOT NULL""")
+SELECT id FROM lost WHERE id IS NOT NULL""")
 
 
 def snapshot_descendants(session, closed_snapshots):
     """Start with exact closed slices. Only downstream assertions fan out to all versions."""
-    # LEFT JOIN retains proposals without snapshots. UNION visits each pair
-    # once even when several paths lead to the same dependent.
     session.flush()
     return set(session.scalars(_SNAPSHOT_WALK, {"ids": list(closed_snapshots)}))
 
