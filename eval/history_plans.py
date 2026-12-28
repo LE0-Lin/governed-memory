@@ -8,10 +8,42 @@ from time import perf_counter
 
 from eval.dependency_graph import fixture, key
 from eval.write_locks import isolated
-from governed_memory.dependencies import _SNAPSHOT_WALK
 
-BASE = str(_SNAPSHOT_WALK).replace(":ids", "$1")
-METHODS = {"original": BASE}
+
+BASE = """WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
+    SELECT NULL::varchar, unnest(CAST($1 AS varchar[]))
+    UNION
+    SELECT d.candidate_id, v.id FROM lost
+    JOIN memory_dependencies d ON d.parent_version_id = lost.snapshot_id
+    LEFT JOIN fact_versions v ON v.candidate_id = d.candidate_id
+)
+SELECT DISTINCT candidate_id FROM lost WHERE candidate_id IS NOT NULL"""
+PAIR = """WITH RECURSIVE lost(candidate_id, snapshot_id) AS (
+    SELECT NULL::varchar, unnest(CAST($1 AS varchar[]))
+    UNION
+    SELECT d.candidate_id, v.id FROM lost
+    CROSS JOIN LATERAL (
+        SELECT candidate_id FROM memory_dependencies
+        WHERE parent_version_id = lost.snapshot_id OFFSET 0
+    ) d
+    LEFT JOIN LATERAL (
+        SELECT id FROM fact_versions WHERE candidate_id = d.candidate_id OFFSET 0
+    ) v ON true
+)
+SELECT DISTINCT candidate_id FROM lost WHERE candidate_id IS NOT NULL"""
+CHILD = """WITH RECURSIVE lost(id) AS (
+    SELECT candidate_id FROM memory_dependencies WHERE parent_version_id = ANY($1)
+    UNION
+    SELECT d.candidate_id FROM lost
+    CROSS JOIN LATERAL (
+        SELECT id FROM fact_versions WHERE candidate_id = lost.id OFFSET 0
+    ) v
+    CROSS JOIN LATERAL (
+        SELECT candidate_id FROM memory_dependencies WHERE parent_version_id = v.id OFFSET 0
+    ) d
+)
+SELECT id FROM lost"""
+METHODS = {"original": BASE, "pair_walk": PAIR, "child_walk": CHILD}
 
 
 def setup(sql):
@@ -62,7 +94,7 @@ def assign(sql, n, hot):
 
 
 def measure(sql, out, h, n, hot, mode, roots, lost):
-    sql("SET plan_cache_mode=force_" + mode + "_plan")
+    sql("SET plan_cache_mode=" + ("auto" if mode == "auto" else "force_" + mode + "_plan"))
     names = list(METHODS)
     samples = {name: [] for name in names}
     for name, query in METHODS.items():
@@ -77,7 +109,7 @@ def measure(sql, out, h, n, hot, mode, roots, lost):
             assert result == lost
             if i:
                 samples[name].append(ms)
-        names.reverse()
+        names = names[1:] + names[:1]
     for name in names:
         plan = sql(
             "EXPLAIN (ANALYZE,BUFFERS,TIMING OFF,FORMAT JSON) EXECUTE " + name + args
@@ -106,7 +138,7 @@ def run(out):
                 histories(sql, h)
                 for n, hot in [(1, False), (16, False), (16, True), (256, False), (256, True)]:
                     roots, lost = assign(sql, n, hot)
-                    for mode in ("custom", "generic"):
+                    for mode in ("custom", "generic", "auto"):
                         measure(sql, out, h, n, hot, mode, roots, lost)
 
 
