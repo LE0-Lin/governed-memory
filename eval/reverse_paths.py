@@ -49,6 +49,7 @@ def prepare(sql):
             FOREIGN KEY(parent_version_id) REFERENCES fact_versions(id),
             FOREIGN KEY(source_id) REFERENCES sources(id))""")
     sql("ALTER TABLE owned ADD parent_candidate_id varchar(36) NOT NULL")
+    sql("CREATE INDEX owned_parent ON owned(parent_candidate_id)")
     sql(OWNED)
     sql(SUMMARY)
 
