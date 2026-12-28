@@ -51,9 +51,13 @@ slice. The change does not reactivate previously revoked plans.
 PostgreSQL corrections use one recursive seed for the batch. It matches
 only the exact closed snapshots. Each reached candidate enters the result
 before expansion, including proposals with no versions. The recursive
-`UNION` visits each candidate once and looks up dependents of all its
-versions, including historical ones. Other loss types and SQLite still
-walk one level at a time. See the [index comparison](../eval/RESULTS-dag.md)
+`UNION` visits each candidate once. For downstream hops a B-tree on
+`memory_dependencies.parent_candidate_id` finds children across all
+versions. A PostgreSQL insert trigger copies the immutable owner of
+`parent_version_id` onto each edge. Closing a version never changes that
+owner. Starting the walk at the owner would incorrectly invalidate siblings.
+See the [write and storage comparison](../eval/RESULTS-reverse.md).
+Other loss types and SQLite still walk one level at a time. See the [index comparison](../eval/RESULTS-dag.md)
 and [prepared plan study](../eval/RESULTS-history.md).
 
 On PostgreSQL the project lock covers discovery, the state update and
