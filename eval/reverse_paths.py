@@ -135,8 +135,18 @@ def measure(conn, h, roots, lost, out):
         print(h, name, median(values), flush=True)
 
 
+def legacy(engine):
+    # Restore the pre-upgrade schema only inside this disposable fixture.
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TRIGGER IF EXISTS bind_dependency_owner ON memory_dependencies")
+        conn.exec_driver_sql(
+            "ALTER TABLE memory_dependencies DROP COLUMN IF EXISTS parent_candidate_id"
+        )
+
+
 def run(out):
     with isolated(os.environ["GM_EVAL_DATABASE_URL"], 1) as (engine, _, _):
+        legacy(engine)
         fixture(engine, 100000)
         with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             sql = conn.exec_driver_sql

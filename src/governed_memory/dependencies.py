@@ -7,10 +7,8 @@ from governed_memory.errors import Conflict, Denied
 from governed_memory.evidence import approved_source_map, approved_sources
 from governed_memory.models import Candidate, FactVersion, MemoryDependency
 
-# NULL represents the entire batch. Only that row reads the exact closed
-# slices. Each real candidate expands once across all of its versions.
-# OFFSET 0 keeps the edge lookup correlated on PostgreSQL 17. Flattening
-# this join can scan all edges at every depth (eval/RESULTS-history.md).
+# The seed loses exact slices. Only subsequent hops invalidate whole
+# assertions, including dependents bound to any historical version.
 _SNAPSHOT_WALK = text("""WITH RECURSIVE lost(id) AS (
     SELECT NULL::varchar
     UNION
@@ -19,12 +17,8 @@ _SNAPSHOT_WALK = text("""WITH RECURSIVE lost(id) AS (
         SELECT candidate_id FROM memory_dependencies
         WHERE lost.id IS NULL AND parent_version_id = ANY(CAST(:ids AS varchar[]))
         UNION ALL
-        SELECT d.candidate_id FROM fact_versions v
-        CROSS JOIN LATERAL (
-            SELECT candidate_id FROM memory_dependencies
-            WHERE parent_version_id = v.id OFFSET 0
-        ) d
-        WHERE v.candidate_id = lost.id
+        SELECT candidate_id FROM memory_dependencies
+        WHERE parent_candidate_id = lost.id
     ) child
 )
 SELECT id FROM lost WHERE id IS NOT NULL""")
