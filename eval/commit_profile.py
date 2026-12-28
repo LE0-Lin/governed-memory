@@ -26,8 +26,10 @@ TABLES = (
 
 
 def stats(observer):
-    rows = observer.exec_driver_sql("""SELECT queryid,lower(query),calls,rows,total_exec_time,wal_bytes
-        FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+    rows = observer.exec_driver_sql("""
+        SELECT queryid,lower(query),calls,rows,total_exec_time,wal_bytes
+        FROM pg_stat_statements
+        WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
         AND toplevel AND query ~* '^(INSERT|UPDATE|DELETE|WITH|SELECT)'""")
     return {
         key: (query, Counter(calls=calls, rows=count, server_ms=ms, wal=int(wal)))
@@ -43,7 +45,8 @@ def delta(before, after):
             continue
         label = "reads"
         if query.startswith(("insert", "update", "delete")):
-            label = next((name for name in TABLES if name in query), "other")
+            target = query.split()[1 if query.startswith("update") else 2]
+            label = target if target in TABLES else "other"
         groups[label].update(diff)
     for values in groups.values():
         values["server_ms"] = round(values["server_ms"], 3)
