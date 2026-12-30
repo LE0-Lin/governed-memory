@@ -288,7 +288,8 @@ class Ledger:
         if session.get_bind().dialect.name == "postgresql":
             changed = session.execute(
                 text("""UPDATE projection_jobs SET completed=false, error=NULL,
-                    generation=generation+1, claim_id=NULL, lease_until=NULL
+                    generation=generation+1, claim_id=NULL, lease_until=NULL,
+                    ready_at=statement_timestamp()
                     WHERE id=ANY(CAST(:ids AS varchar[]))"""),
                 {"ids": list(ids)},
             )
@@ -510,7 +511,8 @@ class Ledger:
             )
         session.execute(
             text("""UPDATE projection_jobs j SET completed = false, error = NULL,
-                    generation = j.generation + 1, claim_id = NULL, lease_until = NULL
+                    generation = j.generation + 1, claim_id = NULL, lease_until = NULL,
+                    ready_at = statement_timestamp()
                 FROM fact_versions v WHERE j.id = v.id
                 AND v.candidate_id = ANY(CAST(:ids AS varchar[]))"""),
             params,
@@ -958,10 +960,10 @@ class Ledger:
                 WITH batch AS (
                     SELECT j.id FROM projection_jobs j
                     JOIN fact_versions v ON v.id = j.id
-                    WHERE NOT j.completed
+                    WHERE NOT j.completed AND j.ready_at <= statement_timestamp()
                       AND (j.lease_until IS NULL OR j.lease_until <= statement_timestamp())
                       AND (CAST(:project AS varchar) IS NULL OR v.project = :project)
-                    ORDER BY CASE WHEN j.error IS NULL THEN 0 ELSE j.attempts END, j.id
+                    ORDER BY j.ready_at, j.id
                     LIMIT :limit FOR UPDATE OF j SKIP LOCKED
                 )
                 UPDATE projection_jobs j SET claim_id = :claim,
@@ -978,12 +980,19 @@ class Ledger:
     def finish_projections(self, claim, receipts):
         # A replacement generation clears its lease. Reclaiming an expired
         # batch changes its token even when the generation stays the same.
+        # A failed item rejoins the tail. Pace consecutive failures without
+        # penalizing later generations for the lifetime attempt count.
         with self.engine.begin() as conn:
             conn.execute(
                 text("""
                 UPDATE projection_jobs j SET attempts=j.attempts+1,
                     completed=(r.error IS NULL), error=r.error,
-                    claim_id=NULL, lease_until=NULL
+                    claim_id=NULL, lease_until=NULL,
+                    ready_at=CASE
+                        WHEN r.error IS NULL THEN j.ready_at
+                        WHEN j.error IS NULL THEN statement_timestamp()
+                        ELSE statement_timestamp() + interval '1 second'
+                    END
                 FROM jsonb_to_recordset(CAST(:receipts AS jsonb))
                     AS r(id varchar, generation integer, error text)
                 WHERE j.id=r.id AND j.generation=r.generation

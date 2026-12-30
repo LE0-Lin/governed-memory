@@ -61,7 +61,7 @@ def require_current_schema(engine):
         engine.dialect.name == "postgresql"
         and (
             not _has_dependency_owner(engine)
-            or not {"claim_id", "lease_until"}.issubset(
+            or not {"claim_id", "lease_until", "ready_at"}.issubset(
                 column["name"] for column in inspect(engine).get_columns("projection_jobs")
             )
         )
@@ -128,7 +128,9 @@ def initialize(engine):
             _index_dependency_owners(conn)
             conn.exec_driver_sql("""ALTER TABLE projection_jobs
                 ADD COLUMN IF NOT EXISTS claim_id uuid,
-                ADD COLUMN IF NOT EXISTS lease_until timestamptz""")
+                ADD COLUMN IF NOT EXISTS lease_until timestamptz,
+                ADD COLUMN IF NOT EXISTS ready_at timestamptz NOT NULL
+                    DEFAULT statement_timestamp()""")
             # The dependency primary key starts with the child. Corrections
             # and source withdrawals enter the graph from the other side.
             conn.exec_driver_sql(

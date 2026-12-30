@@ -141,7 +141,8 @@ def test_upgrade_preserves_outstanding_projection(context):
     before = ledger.pending()
     with ledger.engine.begin() as conn:
         conn.exec_driver_sql(
-            "ALTER TABLE projection_jobs DROP COLUMN claim_id, DROP COLUMN lease_until"
+            "ALTER TABLE projection_jobs DROP COLUMN claim_id, "
+            "DROP COLUMN lease_until, DROP COLUMN ready_at"
         )
     with pytest.raises(RuntimeError, match="upgrade"):
         require_current_schema(ledger.engine)
@@ -149,3 +150,48 @@ def test_upgrade_preserves_outstanding_projection(context):
     initialize(ledger.engine)
     require_current_schema(ledger.engine)
     assert ledger.claim_projections(1, "demo")[1] == before
+
+
+@pytest.mark.integration
+def test_failed_withdrawal_precedes_later_arrivals(context):
+    ledger, _, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL scheduling")
+    root = approve(context, propose(context))
+    ledger.withdraw_source(tokens["admin"], "demo", root["source_id"])
+    claim, [(item, generation)] = ledger.claim_projections(1, "demo")
+    assert item.withdrawn
+    ledger.finish_projections(claim, [dict(id=item.id, generation=generation, error="offline")])
+    fresh = ledger.propose(
+        tokens["agent"],
+        "demo",
+        subject="new-service",
+        predicate="owner",
+        value="team",
+        valid_from="2030-01-01T00:00:00Z",
+    )
+    approve(context, fresh)
+    _, [(next_item, _)] = ledger.claim_projections(1, "demo")
+    assert next_item.id == item.id
+
+
+@pytest.mark.integration
+def test_repeated_failure_waits_but_new_generation_is_ready(context):
+    from sqlalchemy import text
+
+    ledger, _, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL scheduling")
+    root = approve(context, propose(context))
+    for _ in range(2):
+        claim, [(item, generation)] = ledger.claim_projections(1, "demo")
+        ledger.finish_projections(claim, [dict(id=item.id, generation=generation, error="offline")])
+    with ledger.engine.begin() as conn:
+        assert conn.scalar(text("SELECT ready_at > statement_timestamp() FROM projection_jobs"))
+        conn.execute(text("UPDATE projection_jobs SET ready_at=now()+interval '1 hour'"))
+    assert ledger.pending() and not ledger.claim_projections(1, "demo")[1]
+    ledger.withdraw_source(tokens["admin"], "demo", root["source_id"])
+    claim, [(removed, newer)] = ledger.claim_projections(1, "demo")
+    assert removed.withdrawn and newer > generation
+    ledger.finish_projections(claim, [dict(id=removed.id, generation=newer, error="offline")])
+    assert ledger.claim_projections(1, "demo")[1]
