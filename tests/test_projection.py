@@ -128,3 +128,24 @@ def test_claim_skips_locked_prefix_and_rebuild_invalidates_token(context):
     assert claimed.id == first.id
     ledger.requeue(tokens["admin"], "demo")
     assert len(ledger.claim_projections(2, None)[1]) == 2
+
+
+@pytest.mark.integration
+def test_upgrade_preserves_outstanding_projection(context):
+    from governed_memory.db import initialize, require_current_schema
+
+    ledger, _, _ = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL claims")
+    approve(context, propose(context))
+    before = ledger.pending()
+    with ledger.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "ALTER TABLE projection_jobs DROP COLUMN claim_id, DROP COLUMN lease_until"
+        )
+    with pytest.raises(RuntimeError, match="upgrade"):
+        require_current_schema(ledger.engine)
+    initialize(ledger.engine)
+    initialize(ledger.engine)
+    require_current_schema(ledger.engine)
+    assert ledger.claim_projections(1, "demo")[1] == before

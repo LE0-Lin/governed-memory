@@ -174,3 +174,46 @@ async def test_failed_embedding_does_not_starve_unrelated_deletion(
         "failed": 0,
     }
     assert not ledger.pending()
+
+
+async def test_batch_delete_replay_after_graph_commit(context, projection):
+    from sqlalchemy import text
+
+    ledger, _, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL claims")
+    graph, group = projection
+    decision = approve(context, propose(context))
+    second = ledger.propose(
+        tokens["agent"],
+        "demo",
+        subject="other",
+        predicate="owner",
+        value="infra",
+        valid_from="2030-01-01T00:00:00Z",
+    )
+    approve(context, second)
+    initial = ledger.pending()
+    assert await project_pending(ledger, graph) == {"projected": 2, "failed": 0}
+    assert (await counts(graph, group))[1] == 2
+    for source in (decision["source_id"], second["source_id"]):
+        ledger.withdraw_source(tokens["admin"], "demo", source)
+    _, batch = ledger.claim_projections(2, "demo")
+    assert len(batch) == 2 and all(item.withdrawn for item, _ in batch)
+    deletions = [(replace(item, project=group), gen) for item, gen in batch]
+    await graph._delete_batch(deletions)
+    assert (await counts(graph, group))[1] == 0
+    # Simulate losing the SQL receipt after a graph commit.
+    with ledger.engine.begin() as conn:
+        conn.execute(text("UPDATE projection_jobs SET lease_until=now()-interval '1 second'"))
+    claim, retry = ledger.claim_projections(2, "demo")
+    assert retry == batch
+    await graph._delete_batch(deletions)
+    ledger.finish_projections(
+        claim, [dict(id=item.id, generation=gen, error=None) for item, gen in retry]
+    )
+    assert not ledger.pending()
+    # A newer graph generation must survive an old batch replay.
+    await graph.upsert(initial[0][0], generation=2)
+    await graph._delete_batch(deletions)
+    assert (await counts(graph, group))[1] == 1
