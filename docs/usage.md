@@ -107,12 +107,15 @@ row versions and WAL in addition to the steady-state index footprint.
 Run `ANALYZE memory_dependencies` after upgrading or loading data.
 See [measured upgrade costs](../eval/RESULTS-reverse.md).
 
-PostgreSQL `upgrade` adds nullable `claim_id` and `lease_until` columns to
-`projection_jobs`. Stop older workers first. They ignore leases.
+PostgreSQL `upgrade` adds `claim_id`, `lease_until` and `ready_at` to
+`projection_jobs`. Stop older workers before upgrading. Existing jobs
+become eligible at migration time and retain any outstanding leases.
 After upgrade, concurrent `project --project demo` calls can share a
 backlog. Use the same graph and embedding settings across workers.
 Each invocation takes at most 100 jobs. Zero deliveries can mean that
-other workers hold the remaining jobs. After a crash, poll again after
+other workers hold the remaining jobs or retries are waiting. The first
+failure goes to the back of the queue. After repeated failures, allow
+one second before polling again. A crashed worker's lease expires after
 60 seconds. Use one worker with SQLite.
 
 Graph initialization creates a uniqueness constraint on

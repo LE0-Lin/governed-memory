@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Continuous projection traffic](../eval/RESULTS-stream.md) measures
+commit-to-observation latency, rollback recovery and producer waiting.
+
 [Concurrent projection drains](../eval/RESULTS-drain.md) compare PostgreSQL
 claims and Neo4j deletion batches with the previous polling loop.
 
