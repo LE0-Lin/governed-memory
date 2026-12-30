@@ -80,7 +80,7 @@ Create another project using `create-project --from-project demo --project anoth
 
 ## Upgrade an existing installation
 
-Stop the MCP process and projection worker, back up the ledger, and retain its existing admin token. With that credential and the existing storage configuration:
+Stop the MCP process and all projection workers, back up the ledger, and retain its existing admin token. With that credential and the existing storage configuration:
 
 ```powershell
 uv sync --frozen --extra dev
@@ -107,8 +107,15 @@ row versions and WAL in addition to the steady-state index footprint.
 Run `ANALYZE memory_dependencies` after upgrading or loading data.
 See [measured upgrade costs](../eval/RESULTS-reverse.md).
 
-Stop older projection workers before upgrading. They can bypass the new
-generation check. Graph initialization creates a uniqueness constraint on
+PostgreSQL `upgrade` adds nullable `claim_id` and `lease_until` columns to
+`projection_jobs`. Stop older workers first. They ignore leases.
+After upgrade, concurrent `project --project demo` calls can share a
+backlog. Use the same graph and embedding settings across workers.
+Each invocation takes at most 100 jobs. Zero deliveries can mean that
+other workers hold the remaining jobs. After a crash, poll again after
+60 seconds. Use one worker with SQLite.
+
+Graph initialization creates a uniqueness constraint on
 `GMProjection.uuid`. Keep one marker node per projected version, even after
 edge deletion, so delayed writes cannot resurrect withdrawn edges. Custom
 outbox adapters must accept `upsert(item, generation=...)`. When restoring

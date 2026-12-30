@@ -82,6 +82,26 @@ class GraphProjection:
                     await driver.entity_node_ops.save(driver, node, tx=tx)
                 await driver.entity_edge_ops.save(driver, edge, tx=tx)
 
+    async def _delete_batch(self, batch):
+        # Acquire marker locks in UUID order, then check each generation.
+        # A replay of an old deletion must never remove a newer edge.
+        rows = [
+            dict(uuid=item.id, project=item.project, generation=generation)
+            for item, generation in batch
+        ]
+        async with self.graph.driver.transaction() as tx:
+            result = await tx.run(
+                "UNWIND $rows AS row WITH row ORDER BY row.uuid "
+                "MERGE (m:GMProjection {uuid: row.uuid}) "
+                "ON CREATE SET m.group_id = row.project "
+                "SET m._lock = true REMOVE m._lock "
+                "WITH m, row WHERE coalesce(m.generation, -1) <= row.generation "
+                "SET m.generation = row.generation "
+                "WITH row MATCH ()-[e:RELATES_TO {uuid: row.uuid}]->() DELETE e",
+                rows=rows,
+            )
+            await result.consume()
+
     async def _entities(self, item: Evidence):
         nodes = []
         subject_id = stable_id(item.project, "subject", item.subject)
@@ -154,14 +174,32 @@ class GraphProjection:
 
 
 async def project_pending(ledger, graph, limit: int = 100, project: str | None = None) -> dict:
-    successes, failures = 0, 0
-    for item, generation in ledger.pending(limit, project):
+    claim, batch = ledger.claim_projections(limit, project)
+    # Custom adapters can transform IDs or group membership in upsert.
+    if (
+        claim is not None
+        and len(batch) > 1
+        and all(item.withdrawn for item, _ in batch)
+        and getattr(graph.upsert, "__func__", None) is GraphProjection.upsert
+    ):
+        error = None
         try:
-            await graph.upsert(item, generation=generation)
+            await graph._delete_batch(batch)
         except Exception as exc:
-            ledger.mark_projection(item.id, generation, f"{type(exc).__name__}: projection failed")
-            failures += 1
-        else:
-            ledger.mark_projection(item.id, generation, None)
-            successes += 1
-    return {"projected": successes, "failed": failures}
+            error = f"{type(exc).__name__}: projection failed"
+        receipts = [dict(id=item.id, generation=gen, error=error) for item, gen in batch]
+    else:
+        receipts = []
+        for item, generation in batch:
+            error = None
+            try:
+                await graph.upsert(item, generation=generation)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: projection failed"
+            if claim is None:
+                ledger.mark_projection(item.id, generation, error)
+            receipts.append(dict(id=item.id, generation=generation, error=error))
+    if claim is not None and receipts:
+        ledger.finish_projections(claim, receipts)
+    failures = sum(r["error"] is not None for r in receipts)
+    return {"projected": len(receipts) - failures, "failed": failures}

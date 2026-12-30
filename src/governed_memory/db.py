@@ -58,7 +58,13 @@ def require_current_schema(engine):
         "lineage_events",
         "lineage_deliveries",
     }.issubset(inspect(engine).get_table_names()) or (
-        engine.dialect.name == "postgresql" and not _has_dependency_owner(engine)
+        engine.dialect.name == "postgresql"
+        and (
+            not _has_dependency_owner(engine)
+            or not {"claim_id", "lease_until"}.issubset(
+                column["name"] for column in inspect(engine).get_columns("projection_jobs")
+            )
+        )
     ):
         raise RuntimeError(
             "initialize an empty ledger with init, or run operator upgrade for existing data"
@@ -120,6 +126,9 @@ def initialize(engine):
                     )
         elif engine.dialect.name == "postgresql":
             _index_dependency_owners(conn)
+            conn.exec_driver_sql("""ALTER TABLE projection_jobs
+                ADD COLUMN IF NOT EXISTS claim_id uuid,
+                ADD COLUMN IF NOT EXISTS lease_until timestamptz""")
             # The dependency primary key starts with the child. Corrections
             # and source withdrawals enter the graph from the other side.
             conn.exec_driver_sql(

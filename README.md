@@ -146,9 +146,9 @@ or models are absent; [contribution instructions](CONTRIBUTING.md) explain how
 to enable them. Release checks install the built wheel into a separate environment
 and exercise persisted MCP proposal, approval, restart and withdrawal.
 
-**Status:** standalone `v0.9.x` open-source package and reproducible benchmark suite (evolved from an earlier 2025 architectural prototype) for local stdio MCP and controlled self-hosting. One projection worker, additive upgrades and retained audit
-history; distributed failover, public HTTP hosting and production capacity are
-not established. Use [backup/recovery instructions](docs/deployment.md) for stored
+**Status:** standalone `v0.9.x` open-source package and reproducible benchmark suite (evolved from an earlier 2025 architectural prototype) for local stdio MCP and controlled self-hosting. PostgreSQL supports [concurrent projection workers](eval/RESULTS-drain.md).
+Use one worker with SQLite. Distributed failover, public HTTP hosting and
+production capacity have not been established. Use [backup/recovery instructions](docs/deployment.md) for stored
 data. [Report a bug](https://github.com/LE0-Lin/governed-memory/issues/new/choose)
 or read [security guidance](SECURITY.md).
 

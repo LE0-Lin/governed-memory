@@ -1,0 +1,2 @@
+{"ms": 30192.7, "rate": 847.89, "attempts": [25600], "extra": 0, "failed": 0, "workers": 1, "verified_ms": 31062.113}
+{"ms": 13707.944, "rate": 1867.53, "attempts": [6400, 6400, 6400, 6400], "extra": 0, "failed": 0, "workers": 4, "verified_ms": 14708.197}

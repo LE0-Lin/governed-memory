@@ -74,3 +74,78 @@ def test_completed_deletion_stays_complete_after_late_receipts(context, stale, l
     ledger.mark_projection(old.id, current, None)
     ledger.mark_projection(old.id, generation if stale else current, late)
     assert not ledger.pending()
+
+
+@pytest.mark.integration
+def test_expired_claim_receipts_cannot_complete_reclaimed_jobs(context):
+    from sqlalchemy import text
+
+    ledger, _, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL claims")
+    root = approve(context, propose(context))
+    assert not ledger.claim_projections(1, "elsewhere")[1]
+    stale, [(item, generation)] = ledger.claim_projections(1, "demo")
+    assert ledger.pending() and not ledger.claim_projections(1, None)[1]
+    with ledger.engine.begin() as conn:
+        conn.execute(text("UPDATE projection_jobs SET lease_until=now()-interval '1 second'"))
+    current, reclaimed = ledger.claim_projections(1, None)
+    assert reclaimed == [(item, generation)] and current != stale
+    receipt = [dict(id=item.id, generation=generation, error=None)]
+    ledger.finish_projections(stale, receipt)
+    assert ledger.pending() and not ledger.claim_projections(1, None)[1]
+
+    # A deletion bypasses the old lease immediately, even before timeout.
+    ledger.withdraw_source(tokens["admin"], "demo", root["source_id"])
+    deletion, [(removed, next_gen)] = ledger.claim_projections(1, "demo")
+    assert removed.withdrawn and next_gen == generation + 1
+    ledger.finish_projections(current, receipt)
+    assert ledger.pending() and not ledger.claim_projections(1, None)[1]
+    ledger.finish_projections(deletion, [dict(id=item.id, generation=next_gen, error="offline")])
+    retry, [(retried, gen)] = ledger.claim_projections(1, "demo")
+    assert retried == removed and gen == next_gen
+    ledger.finish_projections(retry, [dict(id=item.id, generation=gen, error=None)])
+    assert not ledger.pending()
+
+
+@pytest.mark.integration
+def test_claim_skips_locked_prefix_and_rebuild_invalidates_token(context):
+    from sqlalchemy import text
+
+    ledger, _, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL claims")
+    approve(context, propose(context))
+    approve(context, propose(context, "PostgreSQL"))
+    [(first, _), (second, _)] = ledger.pending()
+    with ledger.engine.begin() as conn:
+        conn.execute(
+            text("SELECT id FROM projection_jobs WHERE id=:id FOR UPDATE"), {"id": first.id}
+        )
+        _, [(claimed, _)] = ledger.claim_projections(1, None)
+        assert claimed.id == second.id
+    _, [(claimed, _)] = ledger.claim_projections(1, None)
+    assert claimed.id == first.id
+    ledger.requeue(tokens["admin"], "demo")
+    assert len(ledger.claim_projections(2, None)[1]) == 2
+
+
+@pytest.mark.integration
+def test_upgrade_preserves_outstanding_projection(context):
+    from governed_memory.db import initialize, require_current_schema
+
+    ledger, _, _ = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL claims")
+    approve(context, propose(context))
+    before = ledger.pending()
+    with ledger.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "ALTER TABLE projection_jobs DROP COLUMN claim_id, DROP COLUMN lease_until"
+        )
+    with pytest.raises(RuntimeError, match="upgrade"):
+        require_current_schema(ledger.engine)
+    initialize(ledger.engine)
+    initialize(ledger.engine)
+    require_current_schema(ledger.engine)
+    assert ledger.claim_projections(1, "demo")[1] == before
