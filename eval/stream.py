@@ -43,8 +43,8 @@ def append(engine, group, source, count):
             SELECT id,0,0,false FROM fact_versions WHERE system_from=now()""")
 
 
-def produce(engine, group, token, sources, rate, fault, start):
-    events = [(i * 4 / rate, False) for i in range(rate * 10 // 4)]
+def produce(engine, group, token, sources, rate, fault, start, seconds):
+    events = [(i * 4 / rate, False) for i in range(rate * seconds // 4)]
     if fault:
         events.append((3, True))
     for offset, withdraw in sorted(events):
@@ -77,7 +77,7 @@ async def consume(ledger, group, stop, start, fault):
         await graph.close()
 
 
-async def sample(graph, engine, observer, rate, fault, writer=produce):
+async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=10):
     group = "stream-" + uuid4().hex
     token = bootstrap(engine, "operator", group)
     ledger = Ledger(engine)
@@ -114,7 +114,9 @@ async def sample(graph, engine, observer, rate, fault, writer=produce):
         seen = {}
         polls = []
         with ThreadPoolExecutor(2) as pool:
-            producer = pool.submit(writer, engine, group, token, sources, rate, fault, start)
+            producer = pool.submit(
+                writer, engine, group, token, sources, rate, fault, start, seconds
+            )
             worker = pool.submit(asyncio.run, consume(ledger, group, stop, start, fault))
             try:
                 while True:
@@ -131,8 +133,8 @@ async def sample(graph, engine, observer, rate, fault, writer=produce):
                     if producer.done():
                         producer.result()
                         if (
-                            now >= 10
-                            and len(seen) == rate * 10 + 16 * int(fault)
+                            now >= seconds
+                            and len(seen) == rate * seconds + 16 * int(fault)
                             and not ledger.pending()
                         ):
                             break
@@ -155,7 +157,7 @@ async def sample(graph, engine, observer, rate, fault, writer=produce):
                     FROM source_events""").scalar_one()
                 removed = dict.fromkeys(original, commit - epoch)
             jobs = sql("SELECT id,completed,attempts,generation FROM projection_jobs").all()
-        assert len(inserts) == 10 * rate
+        assert len(inserts) == seconds * rate
         assert current == set(inserts) | (set() if fault else original)
         assert all(done and gen == int(key in removed) for key, done, _, gen in jobs)
         markers, _, _ = await query(
@@ -179,14 +181,14 @@ async def sample(graph, engine, observer, rate, fault, writer=produce):
         await query("MATCH (n:Entity|GMProjection {group_id:$g}) DETACH DELETE n", g=group)
 
 
-async def run(out, cases=FLOW):
+async def run(out, cases=FLOW, seconds=10):
     graph = graph_client()
     try:
         await graph.initialize()
-        for repeat, flow in enumerate((cases, cases[::-1])):
+        for repeat, flow in enumerate((cases, cases[::-1]) if seconds == 10 else (cases,)):
             for rate, fault in flow:
                 with isolated(os.environ["GM_EVAL_DATABASE_URL"], 4) as (engine, observer, _):
-                    row = await sample(graph, engine, observer, rate, fault)
+                    row = await sample(graph, engine, observer, rate, fault, seconds=seconds)
                     print(json.dumps(dict(repeat=repeat, **row)), file=out, flush=True)
                     print(
                         repeat,
@@ -203,5 +205,9 @@ async def run(out, cases=FLOW):
 
 if __name__ == "__main__":
     with open(sys.argv[1], "x", encoding="utf8", newline="\n") as out:
-        cases = [(36, False), (40, False)] if sys.argv[2:] == ["refine"] else FLOW
-        asyncio.run(run(out, cases))
+        if sys.argv[2:] == ["soak"]:
+            asyncio.run(run(out, [(36, False), (40, False)], seconds=60))
+        elif sys.argv[2:] == ["refine"]:
+            asyncio.run(run(out, [(36, False), (40, False)]))
+        else:
+            asyncio.run(run(out))

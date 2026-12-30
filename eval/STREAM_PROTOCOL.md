@@ -28,3 +28,9 @@ The initial healthy baseline cleared 28/s but accumulated work at 48/s.
 Refine that bracket for the selected consumer at 36 and 40/s, twice
 in reverse order, with the same acceptance criterion. Keep this separate
 from the before/after comparison.
+
+Check the refined boundary over 60 seconds each at 36 and 40/s, one
+additional healthy run per rate. Report the committed but unseen count
+at ten-second intervals, delivery percentiles and drain time separately.
+Use the same observer and producer. Inspect the trend before treating a
+short-run rate as sustainable.

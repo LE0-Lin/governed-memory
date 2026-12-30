@@ -15,7 +15,7 @@ from eval.write_locks import isolated
 from governed_memory.ledger import Ledger
 
 
-def bounded(engine, group, token, sources, rate, fault, start):
+def bounded(engine, group, token, sources, rate, fault, start, seconds):
     def withdrawal():
         sleep(max(0, start + 3 - perf_counter()))
         Ledger(engine).withdraw_source(token, group, sources[0])
@@ -31,7 +31,7 @@ def bounded(engine, group, token, sources, rate, fault, start):
     with ThreadPoolExecutor(1) as pool:
         if fault:
             request = pool.submit(withdrawal)
-        for i in range(rate * 10 // 4):
+        for i in range(rate * seconds // 4):
             sleep(max(0, start + i * 4 / rate - perf_counter()))
             if pending() >= 32:
                 while pending() > 16:
