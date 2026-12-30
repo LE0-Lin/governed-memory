@@ -34,3 +34,17 @@ additional healthy run per rate. Report the committed but unseen count
 at ten-second intervals, delivery percentiles and drain time separately.
 Use the same observer and producer. Inspect the trend before treating a
 short-run rate as sustainable.
+
+Both 36 and 40/s accumulated work over a minute. Repeat at 28 and 32/s
+with unchanged polling and duration. Report the observer's sampling
+intervals as the graph grows. Keep the minute runs separate from
+the two-repetition ten-second trials.
+
+Observer control. Repeat 36 and 40/s for 60 seconds without live edge
+polling. Read PostgreSQL job acknowledgement commit timestamps after the
+drain and validate the final graph once. Acknowledgement follows graph
+commit and includes batch waiting. Keep these results separate from
+first-observed visibility.
+
+At 28/s there were 14 unseen inserts at second 60. Run a final 24/s
+minute with the same live polling to check a lower operating point.

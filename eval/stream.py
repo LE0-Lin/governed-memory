@@ -77,7 +77,7 @@ async def consume(ledger, group, stop, start, fault):
         await graph.close()
 
 
-async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=10):
+async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=10, passive=False):
     group = "stream-" + uuid4().hex
     token = bootstrap(engine, "operator", group)
     ledger = Ledger(engine)
@@ -119,6 +119,12 @@ async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=1
             )
             worker = pool.submit(asyncio.run, consume(ledger, group, stop, start, fault))
             try:
+                if passive:
+                    while not producer.done() or ledger.pending(limit=1):
+                        if worker.done():
+                            worker.result()
+                        assert perf_counter() - start < 120
+                        await asyncio.sleep(0.1)
                 while True:
                     current = await edges()
                     now = clock() - epoch
@@ -151,6 +157,12 @@ async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=1
                 extract(epoch FROM pg_xact_commit_timestamp(xmin))::float8 FROM fact_versions""")
                 if key not in original
             }
+            if passive:
+                acknowledgements = dict(
+                    sql("""SELECT id,
+                    extract(epoch FROM pg_xact_commit_timestamp(xmin))::float8
+                    FROM projection_jobs""").all()
+                )
             removed = {}
             if fault:
                 commit = sql("""SELECT extract(epoch FROM pg_xact_commit_timestamp(xmin))::float8
@@ -164,6 +176,15 @@ async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=1
             "MATCH (m:GMProjection {group_id:$g}) RETURN m.uuid AS id,m.generation AS gen", g=group
         )
         assert {r["id"]: r["gen"] for r in markers} == {k: g for k, _, _, g in jobs}
+
+        if passive:
+            assert not fault
+            return dict(
+                rate=rate,
+                ack=sorted(
+                    (round(t, 5), round(acknowledgements[k] - epoch, 5)) for k, t in inserts.items()
+                ),
+            )
 
         def times(items):
             return sorted((round(t, 5), round(seen[k], 5)) for k, t in items.items())
@@ -181,15 +202,20 @@ async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=1
         await query("MATCH (n:Entity|GMProjection {group_id:$g}) DETACH DELETE n", g=group)
 
 
-async def run(out, cases=FLOW, seconds=10):
+async def run(out, cases=FLOW, seconds=10, passive=False):
     graph = graph_client()
     try:
         await graph.initialize()
         for repeat, flow in enumerate((cases, cases[::-1]) if seconds == 10 else (cases,)):
             for rate, fault in flow:
                 with isolated(os.environ["GM_EVAL_DATABASE_URL"], 4) as (engine, observer, _):
-                    row = await sample(graph, engine, observer, rate, fault, seconds=seconds)
+                    row = await sample(
+                        graph, engine, observer, rate, fault, seconds=seconds, passive=passive
+                    )
                     print(json.dumps(dict(repeat=repeat, **row)), file=out, flush=True)
+                    if passive:
+                        print(rate, max(t for _, t in row["ack"]), flush=True)
+                        continue
                     print(
                         repeat,
                         rate,
@@ -207,6 +233,12 @@ if __name__ == "__main__":
     with open(sys.argv[1], "x", encoding="utf8", newline="\n") as out:
         if sys.argv[2:] == ["soak"]:
             asyncio.run(run(out, [(36, False), (40, False)], seconds=60))
+        elif sys.argv[2:] == ["floor"]:
+            asyncio.run(run(out, [(24, False)], seconds=60))
+        elif sys.argv[2:] == ["passive"]:
+            asyncio.run(run(out, [(36, False), (40, False)], seconds=60, passive=True))
+        elif sys.argv[2:] == ["lower"]:
+            asyncio.run(run(out, [(28, False), (32, False)], seconds=60))
         elif sys.argv[2:] == ["refine"]:
             asyncio.run(run(out, [(36, False), (40, False)]))
         else:
