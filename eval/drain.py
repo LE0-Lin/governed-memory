@@ -88,7 +88,8 @@ async def trial(graph, workers, repeat, out):
                     "MATCH ()-[e:RELATES_TO {group_id:$group}]->() RETURN e.uuid AS id", group=group
                 )
                 markers, _, _ = await driver.execute_query(
-                    "MATCH (m:GMProjection {group_id:$group}) RETURN m.uuid AS id,m.generation AS gen",
+                    "MATCH (m:GMProjection {group_id:$group}) "
+                    "RETURN m.uuid AS id,m.generation AS gen",
                     group=group,
                 )
                 ok = (
