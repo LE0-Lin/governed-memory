@@ -154,14 +154,18 @@ class GraphProjection:
 
 
 async def project_pending(ledger, graph, limit: int = 100, project: str | None = None) -> dict:
-    successes, failures = 0, 0
-    for item, generation in ledger.pending(limit, project):
+    claim, batch = ledger.claim_projections(limit, project)
+    receipts = []
+    for item, generation in batch:
+        error = None
         try:
             await graph.upsert(item, generation=generation)
         except Exception as exc:
-            ledger.mark_projection(item.id, generation, f"{type(exc).__name__}: projection failed")
-            failures += 1
-        else:
-            ledger.mark_projection(item.id, generation, None)
-            successes += 1
-    return {"projected": successes, "failed": failures}
+            error = f"{type(exc).__name__}: projection failed"
+        if claim is None:
+            ledger.mark_projection(item.id, generation, error)
+        receipts.append(dict(id=item.id, generation=generation, error=error))
+    if claim is not None and receipts:
+        ledger.finish_projections(claim, receipts)
+    failures = sum(r["error"] is not None for r in receipts)
+    return {"projected": len(receipts) - failures, "failed": failures}

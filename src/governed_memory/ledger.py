@@ -285,12 +285,20 @@ class Ledger:
         # Reopen jobs atomically even if a worker acknowledges an older
         # generation during this transaction.
         session.flush()
-        changed = session.execute(
-            update(ProjectionJob)
-            .where(id_filter(session, ProjectionJob.id, ids))
-            .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
-            .execution_options(synchronize_session=False)
-        )
+        if session.get_bind().dialect.name == "postgresql":
+            changed = session.execute(
+                text("""UPDATE projection_jobs SET completed=false, error=NULL,
+                    generation=generation+1, claim_id=NULL, lease_until=NULL
+                    WHERE id=ANY(CAST(:ids AS varchar[]))"""),
+                {"ids": list(ids)},
+            )
+        else:
+            changed = session.execute(
+                update(ProjectionJob)
+                .where(id_filter(session, ProjectionJob.id, ids))
+                .values(completed=False, error=None, generation=ProjectionJob.generation + 1)
+                .execution_options(synchronize_session=False)
+            )
         if changed.rowcount == 0:
             session.add_all(ProjectionJob(id=key) for key in ids)
         elif changed.rowcount != len(ids):
@@ -502,7 +510,7 @@ class Ledger:
             )
         session.execute(
             text("""UPDATE projection_jobs j SET completed = false, error = NULL,
-                    generation = j.generation + 1
+                    generation = j.generation + 1, claim_id = NULL, lease_until = NULL
                 FROM fact_versions v WHERE j.id = v.id
                 AND v.candidate_id = ANY(CAST(:ids AS varchar[]))"""),
             params,
@@ -938,7 +946,56 @@ class Ledger:
                 self._queue_candidates(s, targets, bump_heads=True)
                 self._invalidate_dependents(s, [], actor, source.revoked_at, source_id=source.id)
 
+    def claim_projections(self, limit, project):
+        """Claim in a short transaction, then hydrate a consistent snapshot."""
+        if self.engine.dialect.name != "postgresql":
+            return None, self.pending(limit, project)
+        claim = uuid4()
+        with self.engine.begin() as conn:
+            ids = list(
+                conn.scalars(
+                    text("""
+                WITH batch AS (
+                    SELECT j.id FROM projection_jobs j
+                    JOIN fact_versions v ON v.id = j.id
+                    WHERE NOT j.completed
+                      AND (j.lease_until IS NULL OR j.lease_until <= statement_timestamp())
+                      AND (CAST(:project AS varchar) IS NULL OR v.project = :project)
+                    ORDER BY CASE WHEN j.error IS NULL THEN 0 ELSE j.attempts END, j.id
+                    LIMIT :limit FOR UPDATE OF j SKIP LOCKED
+                )
+                UPDATE projection_jobs j SET claim_id = :claim,
+                    lease_until = statement_timestamp() + interval '60 seconds'
+                FROM batch WHERE j.id = batch.id RETURNING j.id
+            """),
+                    {"project": project, "limit": limit, "claim": claim},
+                )
+            )
+        if not ids:
+            return claim, []
+        return claim, self._pending(limit, project, claim, ids)
+
+    def finish_projections(self, claim, receipts):
+        # A replacement generation clears its lease. Reclaiming an expired
+        # batch changes its token even when the generation stays the same.
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("""
+                UPDATE projection_jobs j SET attempts=j.attempts+1,
+                    completed=(r.error IS NULL), error=r.error,
+                    claim_id=NULL, lease_until=NULL
+                FROM jsonb_to_recordset(CAST(:receipts AS jsonb))
+                    AS r(id varchar, generation integer, error text)
+                WHERE j.id=r.id AND j.generation=r.generation
+                  AND j.claim_id=:claim AND NOT j.completed
+            """),
+                {"claim": claim, "receipts": json.dumps(receipts)},
+            )
+
     def pending(self, limit: int = 100, project: str | None = None):
+        return self._pending(limit, project, None, None)
+
+    def _pending(self, limit, project, claim, ids):
         with Session(self._read_engine) as s:
             # A failing UUID prefix must not prevent later deletions. Limit the
             # keys before loading candidate and source payloads.
@@ -948,6 +1005,11 @@ class Ledger:
             ).where(ProjectionJob.completed.is_(False))
             if project:
                 jobs = jobs.join(FactVersion).where(FactVersion.project == project)
+            if claim is not None:
+                jobs = jobs.where(
+                    id_filter(s, ProjectionJob.id, ids),
+                    text("projection_jobs.claim_id = :claim").bindparams(claim=claim),
+                )
             batch = jobs.order_by(priority, ProjectionJob.id).limit(limit).subquery()
             rows = s.execute(
                 select(FactVersion, Candidate, Source, batch.c.generation)
