@@ -23,3 +23,8 @@ samples. A tested rate is caught up if both healthy runs have at most
 eight unseen jobs at second 10 and at least 95% on-time production.
 This short sweep brackets capacity on this host. No extrapolation to
 production. Compare the same protocol after any queue change.
+
+The initial healthy baseline cleared 28/s but accumulated work at 48/s.
+Refine that bracket for the selected consumer at 36 and 40/s, twice
+in reverse order, with the same acceptance criterion. Keep this separate
+from the before/after comparison.

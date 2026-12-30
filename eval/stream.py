@@ -77,7 +77,7 @@ async def consume(ledger, group, stop, start, fault):
         await graph.close()
 
 
-async def sample(graph, engine, observer, rate, fault):
+async def sample(graph, engine, observer, rate, fault, writer=produce):
     group = "stream-" + uuid4().hex
     token = bootstrap(engine, "operator", group)
     ledger = Ledger(engine)
@@ -114,7 +114,7 @@ async def sample(graph, engine, observer, rate, fault):
         seen = {}
         polls = []
         with ThreadPoolExecutor(2) as pool:
-            producer = pool.submit(produce, engine, group, token, sources, rate, fault, start)
+            producer = pool.submit(writer, engine, group, token, sources, rate, fault, start)
             worker = pool.submit(asyncio.run, consume(ledger, group, stop, start, fault))
             try:
                 while True:
@@ -179,11 +179,11 @@ async def sample(graph, engine, observer, rate, fault):
         await query("MATCH (n:Entity|GMProjection {group_id:$g}) DETACH DELETE n", g=group)
 
 
-async def run(out):
+async def run(out, cases=FLOW):
     graph = graph_client()
     try:
         await graph.initialize()
-        for repeat, flow in enumerate((FLOW, FLOW[::-1])):
+        for repeat, flow in enumerate((cases, cases[::-1])):
             for rate, fault in flow:
                 with isolated(os.environ["GM_EVAL_DATABASE_URL"], 4) as (engine, observer, _):
                     row = await sample(graph, engine, observer, rate, fault)
@@ -203,4 +203,5 @@ async def run(out):
 
 if __name__ == "__main__":
     with open(sys.argv[1], "x", encoding="utf8", newline="\n") as out:
-        asyncio.run(run(out))
+        cases = [(36, False), (40, False)] if sys.argv[2:] == ["refine"] else FLOW
+        asyncio.run(run(out, cases))
