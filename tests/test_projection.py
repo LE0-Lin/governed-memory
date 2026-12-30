@@ -185,9 +185,11 @@ def test_repeated_failure_waits_but_new_generation_is_ready(context):
     root = approve(context, propose(context))
     for _ in range(2):
         claim, [(item, generation)] = ledger.claim_projections(1, "demo")
+        with ledger.engine.connect() as conn:
+            earliest = conn.scalar(text("SELECT statement_timestamp()+interval '1 second'"))
         ledger.finish_projections(claim, [dict(id=item.id, generation=generation, error="offline")])
     with ledger.engine.begin() as conn:
-        assert conn.scalar(text("SELECT ready_at > statement_timestamp() FROM projection_jobs"))
+        assert conn.scalar(text("SELECT ready_at FROM projection_jobs")) >= earliest
         conn.execute(text("UPDATE projection_jobs SET ready_at=now()+interval '1 hour'"))
     assert ledger.pending() and not ledger.claim_projections(1, "demo")[1]
     ledger.withdraw_source(tokens["admin"], "demo", root["source_id"])
@@ -195,3 +197,22 @@ def test_repeated_failure_waits_but_new_generation_is_ready(context):
     assert removed.withdrawn and newer > generation
     ledger.finish_projections(claim, [dict(id=removed.id, generation=newer, error="offline")])
     assert ledger.claim_projections(1, "demo")[1]
+
+
+@pytest.mark.integration
+def test_upgrade_from_leased_queue_preserves_claim(context):
+    from governed_memory.db import initialize, require_current_schema
+
+    ledger, _, _ = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL scheduling")
+    approve(context, propose(context))
+    claim, [(item, generation)] = ledger.claim_projections(1, "demo")
+    with ledger.engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE projection_jobs DROP COLUMN ready_at")
+    with pytest.raises(RuntimeError, match="upgrade"):
+        require_current_schema(ledger.engine)
+    initialize(ledger.engine)
+    assert ledger.pending() and not ledger.claim_projections(1, "demo")[1]
+    ledger.finish_projections(claim, [dict(id=item.id, generation=generation, error=None)])
+    assert not ledger.pending()
