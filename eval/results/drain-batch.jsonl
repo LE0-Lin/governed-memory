@@ -1,0 +1,32 @@
+{"workers": 1, "repeat": -1, "phase": "insert", "ok": true, "ms": 890.131, "rate": 35.95, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": -1, "phase": "delete", "ok": true, "ms": 311.022, "rate": 102.89, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 0, "phase": "insert", "ok": true, "ms": 768.991, "rate": 41.61, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 0, "phase": "delete", "ok": true, "ms": 142.13, "rate": 225.15, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 0, "phase": "insert", "ok": true, "ms": 515.378, "rate": 62.09, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 0, "phase": "delete", "ok": true, "ms": 133.659, "rate": 239.41, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 0, "phase": "insert", "ok": true, "ms": 540.327, "rate": 59.22, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 0, "phase": "delete", "ok": true, "ms": 189.628, "rate": 168.75, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 1, "phase": "insert", "ok": true, "ms": 679.309, "rate": 47.11, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 1, "phase": "delete", "ok": true, "ms": 169.799, "rate": 188.46, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 1, "phase": "insert", "ok": true, "ms": 637.942, "rate": 50.16, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 1, "phase": "delete", "ok": true, "ms": 156.258, "rate": 204.79, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 1, "phase": "insert", "ok": true, "ms": 820.017, "rate": 39.02, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 1, "phase": "delete", "ok": true, "ms": 144.123, "rate": 222.03, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 2, "phase": "insert", "ok": true, "ms": 635.502, "rate": 50.35, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 2, "phase": "delete", "ok": true, "ms": 168.31, "rate": 190.12, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 2, "phase": "insert", "ok": true, "ms": 883.723, "rate": 36.21, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 2, "phase": "delete", "ok": true, "ms": 226.344, "rate": 141.38, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 2, "phase": "insert", "ok": true, "ms": 555.724, "rate": 57.58, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 2, "phase": "delete", "ok": true, "ms": 116.209, "rate": 275.37, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 3, "phase": "insert", "ok": true, "ms": 791.104, "rate": 40.45, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 3, "phase": "delete", "ok": true, "ms": 123.45, "rate": 259.21, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 3, "phase": "insert", "ok": true, "ms": 540.094, "rate": 59.25, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 3, "phase": "delete", "ok": true, "ms": 128.458, "rate": 249.11, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 3, "phase": "insert", "ok": true, "ms": 504.257, "rate": 63.46, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 3, "phase": "delete", "ok": true, "ms": 158.039, "rate": 202.48, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 4, "phase": "insert", "ok": true, "ms": 523.316, "rate": 61.15, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 2, "repeat": 4, "phase": "delete", "ok": true, "ms": 150.773, "rate": 212.24, "attempts": [16, 16], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 4, "phase": "insert", "ok": true, "ms": 476.756, "rate": 67.12, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 4, "repeat": 4, "phase": "delete", "ok": true, "ms": 166.673, "rate": 191.99, "attempts": [8, 8, 8, 8], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 4, "phase": "insert", "ok": true, "ms": 739.136, "rate": 43.29, "attempts": [32], "extra": 0, "failed": 0}
+{"workers": 1, "repeat": 4, "phase": "delete", "ok": true, "ms": 120.476, "rate": 265.61, "attempts": [32], "extra": 0, "failed": 0}

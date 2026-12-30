@@ -23,34 +23,38 @@ def graph_client():
     )
 
 
-async def worker(ledger, group, gate):
+async def worker(ledger, group, gate, size, limit):
     graph = graph_client()
     try:
         await graph.graph.driver.execute_query("RETURN 1")
         gate.wait(timeout=60)
         done = failed = 0
         while True:
-            result = await project_pending(ledger, graph, limit=8, project=group)
+            result = await project_pending(ledger, graph, limit=limit, project=group)
             done += result["projected"]
             failed += result["failed"]
-            if not sum(result.values()) or done + failed > SIZE * 4:
+            if not sum(result.values()) or done + failed > size * 4:
                 return perf_counter(), done, failed
     finally:
         await graph.close()
 
 
-def drain(ledger, group, workers):
+def drain(ledger, group, workers, size=SIZE, limit=8):
     starts = []
     gate = Barrier(workers, action=lambda: starts.append(perf_counter()))
     with ThreadPoolExecutor(workers) as pool:
-        results = list(pool.map(asyncio.run, [worker(ledger, group, gate) for _ in range(workers)]))
+        results = list(
+            pool.map(
+                asyncio.run, [worker(ledger, group, gate, size, limit) for _ in range(workers)]
+            )
+        )
     elapsed = max(t for t, _, _ in results) - starts[0]
     attempts = [n + f for _, n, f in results]
     return dict(
         ms=round(elapsed * 1000, 3),
-        rate=round(SIZE / elapsed, 2),
+        rate=round(size / elapsed, 2),
         attempts=attempts,
-        extra=sum(attempts) - SIZE,
+        extra=sum(attempts) - size,
         failed=sum(f for _, _, f in results),
     )
 

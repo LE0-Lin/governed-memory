@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Concurrent projection drains](../eval/RESULTS-drain.md) compare PostgreSQL
+claims and Neo4j deletion batches with the previous polling loop.
+
 [The approval write study](../eval/RESULTS-commit.md) covers complete
 commits with existing and missing graph jobs, project lock duration,
 audit and lineage writes, and PostgreSQL WAL.

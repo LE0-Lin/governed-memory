@@ -133,7 +133,7 @@ Withdrawing one source suppresses only that source. The assertion remains visibl
 Approval and outbox jobs commit in one SQL transaction. Jobs keep attempts,
 generation and completion state. Failed graph operations retain pending work.
 Requeueing increments the generation and clears completion in the same
-SQL update. Late receipts count as attempts. They cannot change a newer
+SQL update. Direct acknowledgements count as attempts. They cannot change a newer
 generation or reopen a successful delivery of the same generation.
 
 A withdrawn assertion can have edges for closed historical versions.
@@ -143,8 +143,20 @@ at generation zero. Worker acknowledgements can still race the update.
 Each superseded slice keeps its own lineage event and delivery record.
 See the [approval write profile](../eval/RESULTS-commit.md) and the
 [concurrent withdrawal replay](../eval/TRANSACTION_BOUNDARIES.md). Replays upsert
-the same edge UUID. Use one worker per graph and `--rebuild` to repopulate a
-fresh graph.
+the same edge UUID. Use `--rebuild` to repopulate a fresh graph.
+
+PostgreSQL workers claim rows with `FOR UPDATE SKIP LOCKED` and commit
+a batch UUID and a 60-second lease before loading evidence. The read
+uses a repeatable snapshot and filters by claim UUID. No SQL transaction
+spans graph I/O. Receipts must match both the UUID and the generation.
+Requeueing clears the lease immediately. If a worker stops, another can
+reclaim the batch after expiry. A slow worker can outlive the lease, so
+delivery remains at least once. Superseded claim receipts are ignored.
+
+For deletion-only batches the built-in adapter locks markers in UUID
+order and checks each generation before deleting edges in one transaction.
+Custom upsert adapters and mixed batches keep individual writes. See the
+[drain measurements](../eval/RESULTS-drain.md).
 
 The ledger checks project access, audience, withdrawal, approval and both
 time intervals before candidate generation. Graphiti searches the eligible
