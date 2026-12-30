@@ -169,6 +169,10 @@ async def test_failed_embedding_does_not_starve_unrelated_deletion(
             await project_pending(ledger, graph, limit=1, project="demo")
         assert (await counts(graph, group))[1] == 1
         assert [e.id for e, _ in ledger.pending()] == [first.id]
+    if ledger.engine.dialect.name == "postgresql":
+        # Simulate the retry deadline passing after two embedding failures.
+        with ledger.engine.begin() as conn:
+            conn.exec_driver_sql("UPDATE projection_jobs SET ready_at=now() WHERE NOT completed")
     assert await project_pending(ledger, graph, limit=1, project="demo") == {
         "projected": 1,
         "failed": 0,

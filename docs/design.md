@@ -153,6 +153,14 @@ Requeueing clears the lease immediately. If a worker stops, another can
 reclaim the batch after expiry. A slow worker can outlive the lease, so
 delivery remains at least once. Superseded claim receipts are ignored.
 
+PostgreSQL schedules claims by `ready_at` with a UUID tie breaker.
+The timestamp is assigned by the database when work is queued. A failure
+moves that job behind already waiting work. Further consecutive failures
+make it eligible one second later. New arrivals cannot continually jump
+ahead of an eligible retry. A generation change clears both the lease
+and any delay. Workers can still finish out of order. The [stream study](../eval/RESULTS-stream.md)
+measures this policy under continuous traffic and forced graph rollbacks.
+
 For deletion-only batches the built-in adapter locks markers in UUID
 order and checks each generation before deleting edges in one transaction.
 Custom upsert adapters and mixed batches keep individual writes. See the
