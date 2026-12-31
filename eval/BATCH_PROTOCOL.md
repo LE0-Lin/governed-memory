@@ -32,3 +32,12 @@ a nonempty call with zero successful receipts. This caps a continuously
 failing worker at four calls/s without delaying productive calls.
 Compare failed jobs, recovery, insert and withdrawal tails. Keep the
 one-shot CLI unchanged. Do not search over delays.
+
+## Loaded worker
+
+The 120/s probe left 368 committed jobs outstanding. Repeat at 96/s
+with the same eight-job claim. Separately repeat 120/s with claims
+of 16 to check whether the larger graph transaction reduces backlog.
+Keep arrivals and receipt measurement unchanged. Count a minute as
+keeping up when all arrivals commit and at most one claim remains
+unacknowledged at second 60 without sustained backlog growth.
