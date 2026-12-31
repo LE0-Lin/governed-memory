@@ -19,6 +19,7 @@ from governed_memory.identity import bootstrap
 from governed_memory.ledger import Ledger
 
 CLOCK = "SELECT extract(epoch FROM clock_timestamp())::float8"
+CLAIM_SIZE = 8
 FLOW = [(12, False), (28, False), (48, False), (80, False), (28, True), (80, True)]
 
 
@@ -70,7 +71,7 @@ async def consume(ledger, group, stop, start, fault):
     driver.transaction = controlled
     try:
         while not stop.is_set():
-            result = await project_pending(ledger, graph, 8, group)
+            result = await project_pending(ledger, graph, CLAIM_SIZE, group)
             if not sum(result.values()):
                 await asyncio.sleep(0.01)
     finally:

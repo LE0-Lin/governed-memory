@@ -82,6 +82,67 @@ class GraphProjection:
                     await driver.entity_node_ops.save(driver, node, tx=tx)
                 await driver.entity_edge_ops.save(driver, edge, tx=tx)
 
+    _batch_size = 16
+
+    async def _insert_batch(self, prepared):
+        driver = self.graph.driver
+        async with driver.transaction() as tx:
+            result = await tx.run(
+                "UNWIND $rows AS row WITH row ORDER BY row.uuid "
+                "MERGE (m:GMProjection {uuid: row.uuid}) "
+                "ON CREATE SET m.group_id = row.project "
+                "SET m._lock = true REMOVE m._lock "
+                "WITH m, row WHERE coalesce(m.generation, -1) <= row.generation "
+                "SET m.generation = row.generation RETURN m.uuid AS id",
+                rows=[
+                    dict(uuid=edge.uuid, project=edge.group_id, generation=gen)
+                    for _, edge, gen in prepared
+                ],
+            )
+            accepted = {row["id"] async for row in result}
+            nodes, edges = {}, []
+            for pair, edge, _ in prepared:
+                if edge.uuid in accepted:
+                    nodes.update((node.uuid, node) for node in pair)
+                    # Graphiti bulk uses different endpoint keys. Keep singleton aliases.
+                    edge.attributes.update(
+                        source_uuid=edge.source_node_uuid, target_uuid=edge.target_node_uuid
+                    )
+                    edges.append(edge)
+            if edges:
+                await driver.entity_node_ops.save_bulk(
+                    driver, [nodes[k] for k in sorted(nodes)], tx=tx
+                )
+                await driver.entity_edge_ops.save_bulk(driver, edges, tx=tx)
+
+    async def _insert_receipts(self, batch):
+        receipts = []
+        for offset in range(0, len(batch), self._batch_size):
+            prepared = []
+            for item, gen in batch[offset : offset + self._batch_size]:
+                try:
+                    nodes, edge = await self._entities(item)
+                except Exception as exc:
+                    receipts.append(
+                        dict(
+                            id=item.id,
+                            generation=gen,
+                            error=f"{type(exc).__name__}: projection failed",
+                        )
+                    )
+                else:
+                    prepared.append((nodes, edge, gen))
+            if prepared:
+                error = None
+                try:
+                    await self._insert_batch(prepared)
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: projection failed"
+                receipts.extend(
+                    dict(id=edge.uuid, generation=gen, error=error) for _, edge, gen in prepared
+                )
+        return receipts
+
     async def _delete_batch(self, batch):
         # Acquire marker locks in UUID order, then check each generation.
         # A replay of an old deletion must never remove a newer edge.
@@ -176,12 +237,14 @@ class GraphProjection:
 async def project_pending(ledger, graph, limit: int = 100, project: str | None = None) -> dict:
     claim, batch = ledger.claim_projections(limit, project)
     # Custom adapters can transform IDs or group membership in upsert.
-    if (
+    bulk = (
         claim is not None
         and len(batch) > 1
-        and all(item.withdrawn for item, _ in batch)
         and getattr(graph.upsert, "__func__", None) is GraphProjection.upsert
-    ):
+    )
+    if bulk and all(not item.withdrawn for item, _ in batch):
+        receipts = await graph._insert_receipts(batch)
+    elif bulk and all(item.withdrawn for item, _ in batch):
         error = None
         try:
             await graph._delete_batch(batch)
