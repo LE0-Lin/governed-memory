@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Neo4j insert batches](../eval/RESULTS-batch.md) compare transaction widths,
+sustained receipt rates, failed deliveries and withdrawal latency.
+
 [Continuous projection traffic](../eval/RESULTS-stream.md) measures
 commit-to-observation latency, rollback recovery and producer waiting.
 

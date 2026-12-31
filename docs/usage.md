@@ -118,6 +118,12 @@ failure goes to the back of the queue. After repeated failures, allow
 one second before polling again. A crashed worker's lease expires after
 60 seconds. Use one worker with SQLite.
 
+A PostgreSQL worker can write up to 16 snapshots per graph transaction.
+If the same group repeatedly fails, drain with `project_pending(ledger,
+graph, limit=1, project=...)` to isolate a bad row. For continuous polling,
+the [worker experiment](../eval/RESULTS-batch.md) also measures a short
+pause after an entire claim fails. The CLI runs once and exits.
+
 Graph initialization creates a uniqueness constraint on
 `GMProjection.uuid`. Keep one marker node per projected version, even after
 edge deletion, so delayed writes cannot resurrect withdrawn edges. Custom
