@@ -334,3 +334,25 @@ async def test_bulk_isolates_embedding_failure(inserts, monkeypatch):
     assert await project_pending(ledger, graph) == {"projected": 2, "failed": 1}
     assert [item.value for item, _ in ledger.pending()] == ["backup-value"]
     assert await counts(graph, group) == (5, 2)
+
+
+async def test_failed_chunk_does_not_rollback_other_chunks(inserts, monkeypatch):
+    ledger, graph, group, _ = inserts
+    ops = graph.graph.driver.entity_edge_ops
+    save = ops.save_bulk
+    sizes = []
+
+    async def fail_first(driver, edges, **kwargs):
+        sizes.append(len(edges))
+        await save(driver, edges, **kwargs)
+        if len(sizes) == 1:
+            raise ConnectionError("rollback first chunk")
+
+    monkeypatch.setattr(graph, "_batch_size", 2)
+    monkeypatch.setattr(ops, "save_bulk", fail_first)
+    assert await project_pending(ledger, graph) == {"projected": 1, "failed": 2}
+    assert sizes == [2, 1]
+    assert await counts(graph, group) == (3, 1)
+    assert await project_pending(ledger, graph) == {"projected": 2, "failed": 0}
+    assert await counts(graph, group) == (7, 3)
+    assert not ledger.pending()
