@@ -221,3 +221,116 @@ async def test_batch_delete_replay_after_graph_commit(context, projection):
     await graph.upsert(initial[0][0], generation=2)
     await graph._delete_batch(deletions)
     assert (await counts(graph, group))[1] == 1
+
+
+@pytest.fixture
+def inserts(context, projection, monkeypatch):
+    ledger, _, tokens = context
+    if ledger.engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL claims")
+    graph, group = projection
+    # Isolate at claim time so the worker can use the built-in bulk adapter.
+    monkeypatch.setattr(graph, "upsert", GraphProjection.upsert.__get__(graph))
+    claim = ledger.claim_projections
+
+    def isolated_claim(*args):
+        token, rows = claim(*args)
+        return token, [(replace(item, project=group), gen) for item, gen in rows]
+
+    monkeypatch.setattr(ledger, "claim_projections", isolated_claim)
+    for predicate in ("owner", "backup", "region"):
+        approve(
+            context,
+            ledger.propose(
+                tokens["agent"],
+                "demo",
+                subject="service",
+                predicate=predicate,
+                value=predicate + "-value",
+                valid_from="2030-01-01T00:00:00Z",
+            ),
+        )
+    return ledger, graph, group, tokens["admin"]
+
+
+async def test_bulk_rollback_then_lost_receipt(inserts, monkeypatch):
+    ledger, graph, group, _ = inserts
+    ops = graph.graph.driver.entity_edge_ops
+    save = ops.save_bulk
+
+    async def rollback(*args, **kwargs):
+        await save(*args, **kwargs)
+        raise ConnectionError("before graph commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "save_bulk", rollback)
+        assert await project_pending(ledger, graph) == {"projected": 0, "failed": 3}
+    assert await counts(graph, group) == (0, 0)
+
+    def crash(*args):
+        raise ConnectionError("after graph commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger, "finish_projections", crash)
+        with pytest.raises(ConnectionError, match="after graph commit"):
+            await project_pending(ledger, graph)
+    assert await counts(graph, group) == (7, 3)
+    with ledger.engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE projection_jobs SET lease_until=now()-interval '1 second'")
+    assert await project_pending(ledger, graph) == {"projected": 3, "failed": 0}
+    assert await counts(graph, group) == (7, 3)
+    assert not ledger.pending()
+
+
+async def test_withdraw_during_bulk_preparation(inserts, monkeypatch):
+    ledger, graph, group, admin = inserts
+    prepare = graph._entities
+    paused, resume = asyncio.Event(), asyncio.Event()
+    captured = []
+
+    async def pause(item):
+        captured.append(item)
+        if len(captured) == 1:
+            paused.set()
+            await resume.wait()
+        return await prepare(item)
+
+    monkeypatch.setattr(graph, "_entities", pause)
+    worker = asyncio.create_task(project_pending(ledger, graph))
+    try:
+        await asyncio.wait_for(paused.wait(), 10)
+        ledger.withdraw_source(admin, "demo", captured[0].source_id)
+        assert await project_pending(ledger, graph) == {"projected": 1, "failed": 0}
+    finally:
+        resume.set()
+        await worker
+    assert not ledger.pending()
+    rows, _, _ = await graph.graph.driver.execute_query(
+        "MATCH (s)-[e:RELATES_TO {group_id:$g}]->(t) "
+        "RETURN e.uuid AS id,e.source_id AS src,e.support_source_ids AS refs,"
+        "e.valid_at AS valid,e.fact AS fact,e.embedding_profile AS profile,"
+        "s.uuid=e.source_uuid AND t.uuid=e.target_uuid AS linked",
+        g=group,
+    )
+    expected = {item.id: item for item in captured[1:]}
+    assert len(rows) == len(expected) == 2
+    for row in rows:
+        item = expected[row["id"]]
+        assert row["linked"] and row["src"] == item.source_id and row["refs"] == [item.source_id]
+        assert row["valid"].to_native() == item.valid_from and row["fact"] == item.text
+        assert row["profile"] == graph.embedding_profile
+
+
+async def test_bulk_isolates_embedding_failure(inserts, monkeypatch):
+    ledger, graph, group, _ = inserts
+    prepare = graph._entities
+
+    async def fail_one(item):
+        if item.value == "backup-value":
+            raise ValueError("bad input")
+        return await prepare(item)
+
+    monkeypatch.setattr(graph, "_entities", fail_one)
+    assert await project_pending(ledger, graph) == {"projected": 2, "failed": 1}
+    assert [item.value for item, _ in ledger.pending()] == ["backup-value"]
+    assert await counts(graph, group) == (5, 2)
