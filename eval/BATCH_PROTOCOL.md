@@ -22,3 +22,13 @@ and project IDs. Retain all trials, including warmup.
    Use the same services sequentially. No restart between variants.
 3. Test partial stale generations, duplicate delivery, shared subjects,
    rollback, failed preparation and lost acknowledgements independently.
+
+## Follow-up on failed withdrawals
+
+The unpaced bulk worker attempted all 16 withdrawals twice during
+rollback in both runs. Withdrawal p95 rose from 2.619 to 4.020 s.
+Repeat the same two 80/s rollback runs with a fixed 250 ms pause after
+a nonempty call with zero successful receipts. This caps a continuously
+failing worker at four calls/s without delaying productive calls.
+Compare failed jobs, recovery, insert and withdrawal tails. Keep the
+one-shot CLI unchanged. Do not search over delays.
