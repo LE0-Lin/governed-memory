@@ -242,15 +242,21 @@ async def project_pending(ledger, graph, limit: int = 100, project: str | None =
         and len(batch) > 1
         and getattr(graph.upsert, "__func__", None) is GraphProjection.upsert
     )
-    if bulk and all(not item.withdrawn for item, _ in batch):
-        receipts = await graph._insert_receipts(batch)
-    elif bulk and all(item.withdrawn for item, _ in batch):
-        error = None
-        try:
-            await graph._delete_batch(batch)
-        except Exception as exc:
-            error = f"{type(exc).__name__}: projection failed"
-        receipts = [dict(id=item.id, generation=gen, error=error) for item, gen in batch]
+    if bulk:
+        # A mixed claim must not turn into one graph transaction per row
+        # before the worker gets a chance to back off.
+        deletes = [(item, gen) for item, gen in batch if item.withdrawn]
+        inserts = [(item, gen) for item, gen in batch if not item.withdrawn]
+        receipts = []
+        if deletes:
+            error = None
+            try:
+                await graph._delete_batch(deletes)
+            except Exception as exc:
+                error = f"{type(exc).__name__}: projection failed"
+            receipts.extend(dict(id=item.id, generation=gen, error=error) for item, gen in deletes)
+        if inserts:
+            receipts.extend(await graph._insert_receipts(inserts))
     else:
         receipts = []
         for item, generation in batch:
