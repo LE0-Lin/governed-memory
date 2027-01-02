@@ -17,7 +17,7 @@ def report(name):
         for line in Path(__file__).with_name("results").joinpath(name).read_text().splitlines()
     ]
     for workers in (1, 4):
-        for policy in ("immediate", "fixed", "jitter"):
+        for policy in ("immediate", "fixed", "jitter", "watch"):
             cases = [r for r in rows if r["workers"] == workers and r["policy"] == policy]
             if not cases:
                 continue
@@ -50,3 +50,4 @@ def report(name):
 if __name__ == "__main__":
     report("retry.jsonl")
     report("retry-mixed.jsonl")
+    report("retry-watch.jsonl")

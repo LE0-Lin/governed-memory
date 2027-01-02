@@ -33,3 +33,11 @@ Keep separate commits and per-item receipts. Preserve both matrices.
 Some producers fell behind, so also report time from scheduled withdrawal
 (second 3) to observed deletion, the actual SQL commit and final input
 time. Do not infer a 10-second delivered rate from scheduled demand.
+
+## Production poller check
+
+Repeat the same rollback workload twice with one and four consumers
+using ProjectionPoller directly. Include its 250 ms idle pause and
+unseeded random waits. Exclude CLI authentication and output. These
+separate samples check the actual polling code without changing the
+three original comparisons.

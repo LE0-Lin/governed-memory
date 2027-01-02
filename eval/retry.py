@@ -31,6 +31,14 @@ async def single(ledger, group, stop, start, fault, index, policy, events, trial
 
     driver.transaction = controlled
     try:
+        if policy == "watch":
+            from governed_memory.graph_adapter import ProjectionPoller
+
+            worker = ProjectionPoller(ledger, graph, group)
+            while not stop.is_set():
+                await worker.poll()
+                await asyncio.sleep(worker.delay)
+            return
         ceiling = 0
         while not stop.is_set():
             result = await project_pending(ledger, graph, 8, group)
@@ -62,9 +70,10 @@ async def consumers(ledger, group, stop, start, fault, *, workers, policy, event
         )
 
 
-async def run(out):
+async def run(out, watch):
     graph = graph_client()
-    cases = [(n, p) for n in (1, 4) for p in ("immediate", "fixed", "jitter")]
+    policies = ("watch",) if watch else ("immediate", "fixed", "jitter")
+    cases = [(n, p) for n in (1, 4) for p in policies]
     try:
         await graph.initialize()
         for trial, order in enumerate((cases, cases[::-1])):
@@ -106,4 +115,4 @@ async def run(out):
 
 if __name__ == "__main__":
     with open(sys.argv[1], "x", encoding="utf8", newline="\n") as out:
-        asyncio.run(run(out))
+        asyncio.run(run(out, sys.argv[2:] == ["watch"]))
