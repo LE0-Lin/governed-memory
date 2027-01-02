@@ -145,10 +145,38 @@ outbox adapters must accept `upsert(item, generation=...)`. When restoring
 an older SQL backup use an [empty graph](deployment.md) so newer markers
 cannot suppress restored versions.
 
-A [missed deletion or late write](../eval/TRANSACTION_BOUNDARIES.md) from
-an older worker can leave an edge even when no jobs are pending.
-Run `project --project demo --rebuild` once for the affected project, then
-drain with ordinary `project --project demo` calls. SQLite needs no new index.
+### Audit a graph after data loss
+
+A [missed deletion or late write](../eval/TRANSACTION_BOUNDARIES.md) can
+leave a stale edge even when the queue is empty. With current SQL and
+an older graph, use an administrator token and the same embedding
+settings as the projection workers.
+
+```sh
+uv run governed-memory reconcile --project demo
+uv run governed-memory reconcile --project demo --repair
+uv run governed-memory project --project demo
+uv run governed-memory reconcile --project demo
+```
+
+The first command only reads. It exits with status 1 on drift or
+conflicts. `--repair` queues differences for the normal worker. It
+returns 1 for conflicts or skipped races. Repeat the ordinary project
+command as needed or leave a watch worker running. After the drain,
+look for `ok == scanned`. An audit skips pending jobs, so a zero exit
+code alone does not mean that all jobs have been delivered.
+
+* `missing` and `unexpected` count absent approved edges and edges
+  still present after withdrawal. `marker` and `properties` cover stale
+  markers and mismatched attributes. Each snapshot counts once.
+* `conflict` includes duplicate relationships, an unexpected owner or
+  endpoint, a graph generation ahead of SQL, or a missing SQL job.
+  Investigate ownership and the restore point before rebuilding.
+* `skipped` counts rows changed in SQL since the page was read. Rerun
+  after concurrent workers settle. An interrupted repair can be rerun.
+
+For a new empty graph or widespread damage, use `project --project demo
+--rebuild` once and drain normally. See the [repair comparison](../eval/RESULTS-audit.md).
 
 For ledgers used before v0.6.1, `upgrade` also reconciles descendants of revoked
 corroborating approvals **in the selected project**. Its JSON result includes

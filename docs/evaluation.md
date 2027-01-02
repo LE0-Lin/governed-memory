@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Graph reconciliation](../eval/RESULTS-audit.md) compares selective repair
+and full rebuilds after data loss, property corruption and a graph restore.
+
 [Projection retries](../eval/RESULTS-retry.md) compare immediate polling,
 fixed waits and jittered backoff with one and four workers.
 

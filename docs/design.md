@@ -177,6 +177,22 @@ measures concurrent deletion workers. The [retry study](../eval/RESULTS-retry.md
 covers mixed claims and backoff. Ordering applies inside a claim. It does
 not grant newer withdrawals global priority over earlier queued work.
 
+Reconciliation walks project snapshot IDs in pages of 256. Each page
+uses the same source and dependency resolution as delivery, including
+withdrawal and closed historical intervals. A completed receipt cannot
+prove that the edge still exists. A matching marker cannot prove that
+the edge properties survived. The audit reads both over Bolt after
+closing the SQL session. For repair, a new transaction checks admin
+access, locks the candidate jobs and reopens only matching completed
+generations. The normal worker writes the graph. Pages commit independently.
+Concurrent inserts behind the cursor require another pass.
+
+The scan covers ledger-known relationship UUIDs, marker generations,
+endpoints, names, evidence metadata, bitemporal fields, embedding profile
+and vector presence. It does not compare vector values, enumerate graph-only
+UUIDs or remove unused nodes. The [audit experiment](../eval/RESULTS-audit.md)
+compares full rebuilds with these selective writes.
+
 The ledger checks project access, audience, withdrawal, approval and both
 time intervals before candidate generation. Graphiti searches the eligible
 edge UUIDs for the project and embedding profile. A refused Bolt connection
