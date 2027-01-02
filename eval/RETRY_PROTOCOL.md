@@ -22,3 +22,14 @@ select a new delay from these runs.
 Separately verify one invalid record, lost receipts and restart of a
 disposable Neo4j container while PostgreSQL stays online. Check pending
 jobs, marker generations and exact edge membership after recovery.
+
+## Mixed-claim follow-up
+
+The first four-worker fixed pause run saw 51 rollbacks for 228 failed
+jobs. A claim containing both deletes and writes used up to eight
+transactions before the consumer could pause. Repeat the full matrix
+with deletes grouped first and inserts grouped separately in a claim.
+Keep separate commits and per-item receipts. Preserve both matrices.
+Some producers fell behind, so also report time from scheduled withdrawal
+(second 3) to observed deletion, the actual SQL commit and final input
+time. Do not infer a 10-second delivered rate from scheduled demand.
