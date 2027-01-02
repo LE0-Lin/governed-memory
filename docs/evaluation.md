@@ -19,6 +19,9 @@ cannot improve precision by silently dropping the second answer.
 
 ## Recorded measurements
 
+[Projection retries](../eval/RESULTS-retry.md) compare immediate polling,
+fixed waits and jittered backoff with one and four workers.
+
 [Neo4j insert batches](../eval/RESULTS-batch.md) compare transaction widths,
 sustained receipt rates, failed deliveries and withdrawal latency.
 

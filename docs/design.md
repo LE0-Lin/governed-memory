@@ -161,19 +161,21 @@ ahead of an eligible retry. A generation change clears both the lease
 and any delay. Workers can still finish out of order. The [stream study](../eval/RESULTS-stream.md)
 measures this policy under continuous traffic and forced graph rollbacks.
 
-For PostgreSQL claims containing only inserts or updates, the built-in
-adapter prepares at most 16 snapshots at a time before opening a Neo4j
-transaction. It locks the markers in UUID order and passes only accepted
+For a PostgreSQL claim the built-in adapter handles withdrawals first.
+It locks markers in UUID order and checks each generation before deleting
+edges in one transaction. Inserts and updates use separate transactions.
+The adapter prepares at most 16 snapshots before opening each transaction. It locks the markers in UUID order and passes only accepted
 generations to Graphiti's node and edge `UNWIND` queries in that transaction.
 Shared subjects use one node per UUID. A failed embedding leaves that
-item pending. A graph rollback leaves its entire chunk pending. Other
-chunks can commit. SQL receipts follow the whole claim, so a crash may
+item pending. A graph outage leaves its entire chunk pending. For an explicit
+Cypher type or constraint error, the worker retries each prepared row
+individually to isolate the rejected input. Other chunks can commit. SQL receipts follow the whole claim, so a crash may
 replay multiple committed chunks. See the [transaction measurements](../eval/RESULTS-batch.md).
 
-For deletion-only batches the built-in adapter locks markers in UUID
-order and checks each generation before deleting edges in one transaction.
-Custom upsert adapters and mixed batches keep individual writes. See the
-[drain measurements](../eval/RESULTS-drain.md).
+Custom upsert adapters keep individual writes. The [drain study](../eval/RESULTS-drain.md)
+measures concurrent deletion workers. The [retry study](../eval/RESULTS-retry.md)
+covers mixed claims and backoff. Ordering applies inside a claim. It does
+not grant newer withdrawals global priority over earlier queued work.
 
 The ledger checks project access, audience, withdrawal, approval and both
 time intervals before candidate generation. Graphiti searches the eligible

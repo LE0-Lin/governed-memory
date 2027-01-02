@@ -78,7 +78,17 @@ async def consume(ledger, group, stop, start, fault):
         await graph.close()
 
 
-async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=10, passive=False):
+async def sample(
+    graph,
+    engine,
+    observer,
+    rate,
+    fault,
+    writer=produce,
+    seconds=10,
+    passive=False,
+    consumer=consume,
+):
     group = "stream-" + uuid4().hex
     token = bootstrap(engine, "operator", group)
     ledger = Ledger(engine)
@@ -118,7 +128,7 @@ async def sample(graph, engine, observer, rate, fault, writer=produce, seconds=1
             producer = pool.submit(
                 writer, engine, group, token, sources, rate, fault, start, seconds
             )
-            worker = pool.submit(asyncio.run, consume(ledger, group, stop, start, fault))
+            worker = pool.submit(asyncio.run, consumer(ledger, group, stop, start, fault))
             try:
                 if passive:
                     while not producer.done() or ledger.pending(limit=1):
