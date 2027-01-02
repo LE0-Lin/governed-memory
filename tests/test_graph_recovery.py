@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from governed_memory.errors import Conflict
-from governed_memory.graph_adapter import GraphProjection, project_pending
+from governed_memory.graph_adapter import GraphProjection, ProjectionPoller, project_pending
 
 from .conftest import approve, propose
 
@@ -356,3 +356,56 @@ async def test_failed_chunk_does_not_rollback_other_chunks(inserts, monkeypatch)
     assert await project_pending(ledger, graph) == {"projected": 2, "failed": 0}
     assert await counts(graph, group) == (7, 3)
     assert not ledger.pending()
+
+
+async def test_mixed_claim_deletes_before_bad_insert(inserts, monkeypatch):
+    ledger, graph, group, admin = inserts
+    assert (await project_pending(ledger, graph))["projected"] == 3
+    ledger.requeue(admin, "demo")
+    removed = ledger.pending()[0][0]
+    ledger.withdraw_source(admin, "demo", removed.source_id)
+    ops = graph.graph.driver.entity_edge_ops
+    calls = []
+
+    async def unavailable(*args, **kwargs):
+        calls.append(await counts(graph, group))
+        raise ConnectionError("connection lost only on insert")
+
+    worker = ProjectionPoller(ledger, graph, "demo")
+    with monkeypatch.context() as patch:
+        patch.setattr(ops, "save_bulk", unavailable)
+        assert await worker.poll() == {"projected": 1, "failed": 2}
+    assert calls == [(7, 2)]
+    assert worker.delay == 0
+    assert len(ledger.pending()) == 2
+    assert await worker.poll() == {"projected": 2, "failed": 0}
+    assert await counts(graph, group) == (7, 2)
+
+
+async def test_graph_rejects_one_property(inserts, monkeypatch):
+    ledger, graph, group, _ = inserts
+    prepare = graph._entities
+
+    async def malformed(item):
+        nodes, edge = await prepare(item)
+        if item.value == "backup-value":
+            # Neo4j accepts maps as query parameters but not as stored properties.
+            edge.attributes["invalid"] = {"nested": "value"}
+        return nodes, edge
+
+    worker = ProjectionPoller(ledger, graph, "demo")
+    with monkeypatch.context() as patch:
+        patch.setattr(graph, "_entities", malformed)
+        result = await worker.poll()
+    with ledger.engine.connect() as conn:
+        failures = (
+            conn.exec_driver_sql("SELECT error FROM projection_jobs WHERE NOT completed")
+            .scalars()
+            .all()
+        )
+    assert result == {"projected": 2, "failed": 1}, failures
+    assert worker.delay == 0
+    assert [item.value for item, _ in ledger.pending()] == ["backup-value"]
+    assert await counts(graph, group) == (5, 2)
+    assert await worker.poll() == {"projected": 1, "failed": 0}
+    assert await counts(graph, group) == (7, 3)

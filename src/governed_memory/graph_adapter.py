@@ -4,6 +4,7 @@ No add_episode/add_triplet: both may resolve or rewrite facts using an LLM.
 """
 
 import os
+import random
 
 from graphiti_core import Graphiti
 from graphiti_core.cross_encoder.client import CrossEncoderClient
@@ -12,6 +13,14 @@ from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.nodes import EntityNode
 from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
 from graphiti_core.search.search_filters import SearchFilters
+from neo4j.exceptions import (
+    ConstraintError,
+    CypherTypeError,
+    ServiceUnavailable,
+    SessionExpired,
+    TransactionError,
+    TransientError,
+)
 
 from governed_memory.embedding import HashEmbedder, embedding_profile
 from governed_memory.ledger import Evidence, stable_id
@@ -123,25 +132,27 @@ class GraphProjection:
                 try:
                     nodes, edge = await self._entities(item)
                 except Exception as exc:
-                    receipts.append(
-                        dict(
-                            id=item.id,
-                            generation=gen,
-                            error=f"{type(exc).__name__}: projection failed",
-                        )
-                    )
+                    receipts.append(dict(id=item.id, generation=gen, error=type(exc)))
                 else:
                     prepared.append((nodes, edge, gen))
             if prepared:
-                error = None
-                try:
-                    await self._insert_batch(prepared)
-                except Exception as exc:
-                    error = f"{type(exc).__name__}: projection failed"
-                receipts.extend(
-                    dict(id=edge.uuid, generation=gen, error=error) for _, edge, gen in prepared
-                )
+                receipts.extend(await self._write_prepared(prepared))
         return receipts
+
+    async def _write_prepared(self, prepared):
+        error = None
+        try:
+            await self._insert_batch(prepared)
+        except Exception as exc:
+            error = _failure_type(exc)
+            if len(prepared) > 1 and issubclass(error, (CypherTypeError, ConstraintError)):
+                # Isolate a bad property without repeating embeddings or
+                # turning a connection outage into one retry per row.
+                receipts = []
+                for row in prepared:
+                    receipts.extend(await self._write_prepared([row]))
+                return receipts
+        return [dict(id=edge.uuid, generation=gen, error=error) for _, edge, gen in prepared]
 
     async def _delete_batch(self, batch):
         # Acquire marker locks in UUID order, then check each generation.
@@ -235,6 +246,50 @@ class GraphProjection:
 
 
 async def project_pending(ledger, graph, limit: int = 100, project: str | None = None) -> dict:
+    result, _ = await _project_once(ledger, graph, limit, project)
+    return result
+
+
+class ProjectionPoller:
+    """One consumer. Wait for delay after poll returns, outside both stores."""
+
+    def __init__(self, ledger, graph, project):
+        self.ledger = ledger
+        self.graph = graph
+        self.project = project
+        self.delay = 0.0
+        self._ceiling = 0.0
+
+    async def poll(self):
+        result, unavailable = await _project_once(self.ledger, self.graph, 8, self.project)
+        if unavailable:
+            self._ceiling = min(0.5, 2 * self._ceiling or 0.125)
+            self.delay = random.uniform(self._ceiling / 2, self._ceiling)
+        elif not sum(result.values()):
+            self.delay = 0.25
+        else:
+            # SQLite lacks the PostgreSQL per-job retry deadline.
+            self._ceiling = 0.0
+            self.delay = (
+                0.25
+                if not result["projected"] and self.ledger.engine.dialect.name == "sqlite"
+                else 0.0
+            )
+        return result
+
+
+def _failure_type(exc):
+    # Graphiti may roll back an already closed transaction after commit failed.
+    if isinstance(exc, TransactionError) and exc.__context__ is not None:
+        return type(exc.__context__)
+    return type(exc)
+
+
+def _message(error):
+    return f"{error.__name__}: projection failed" if error else None
+
+
+async def _project_once(ledger, graph, limit, project):
     claim, batch = ledger.claim_projections(limit, project)
     # Custom adapters can transform IDs or group membership in upsert.
     bulk = (
@@ -253,7 +308,7 @@ async def project_pending(ledger, graph, limit: int = 100, project: str | None =
             try:
                 await graph._delete_batch(deletes)
             except Exception as exc:
-                error = f"{type(exc).__name__}: projection failed"
+                error = _failure_type(exc)
             receipts.extend(dict(id=item.id, generation=gen, error=error) for item, gen in deletes)
         if inserts:
             receipts.extend(await graph._insert_receipts(inserts))
@@ -264,11 +319,20 @@ async def project_pending(ledger, graph, limit: int = 100, project: str | None =
             try:
                 await graph.upsert(item, generation=generation)
             except Exception as exc:
-                error = f"{type(exc).__name__}: projection failed"
+                error = _failure_type(exc)
             if claim is None:
-                ledger.mark_projection(item.id, generation, error)
+                ledger.mark_projection(item.id, generation, _message(error))
             receipts.append(dict(id=item.id, generation=generation, error=error))
+    # Keep exception classes only until classification. Never persist messages.
+    errors = [r["error"] for r in receipts if r["error"]]
+    transient = (ConnectionError, TimeoutError, ServiceUnavailable, SessionExpired, TransientError)
+    unavailable = (
+        bool(errors)
+        and len(errors) == len(receipts)
+        and all(issubclass(error, transient) for error in errors)
+    )
     if claim is not None and receipts:
+        for receipt in receipts:
+            receipt["error"] = _message(receipt["error"])
         ledger.finish_projections(claim, receipts)
-    failures = sum(r["error"] is not None for r in receipts)
-    return {"projected": len(receipts) - failures, "failed": failures}
+    return {"projected": len(receipts) - len(errors), "failed": len(errors)}, unavailable

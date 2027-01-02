@@ -86,6 +86,7 @@ def parser():
     p.add_argument(
         "--rebuild", action="store_true", help="requeue every stored historical snapshot"
     )
+    p.add_argument("--watch", action="store_true", help="poll until interrupted")
     commands.add_parser("serve", help="run the agent-only stdio MCP tools")
     add_commands(commands)
     return root
@@ -97,15 +98,26 @@ async def graph_operation(settings, ledger, args):
         if args.command == "project":
             from sqlalchemy.orm import Session
 
-            with Session(ledger.engine) as session:
-                ledger.authenticate(session, settings.token, args.project, ("admin",))
+            def check_admin():
+                with Session(ledger.engine) as session:
+                    ledger.authenticate(session, settings.token, args.project, ("admin",))
+
+            check_admin()
             if graph is None:
                 raise ValueError("MEMORY_NEO4J_URI is required for graph projection")
-            from governed_memory.graph_adapter import project_pending
+            from governed_memory.graph_adapter import ProjectionPoller, project_pending
 
             await graph.initialize()
             if args.rebuild:
                 ledger.requeue(settings.token, args.project)
+            if args.watch:
+                worker = ProjectionPoller(ledger, graph, args.project)
+                while True:
+                    check_admin()
+                    result = await worker.poll()
+                    if sum(result.values()):
+                        print(json.dumps(result), flush=True)
+                    await asyncio.sleep(worker.delay)
             result = await project_pending(ledger, graph, project=args.project)
             output(result)
             return 1 if result["failed"] else 0
