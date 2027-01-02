@@ -112,17 +112,31 @@ PostgreSQL `upgrade` adds `claim_id`, `lease_until` and `ready_at` to
 become eligible at migration time and retain any outstanding leases.
 After upgrade, concurrent `project --project demo` calls can share a
 backlog. Use the same graph and embedding settings across workers.
-Each invocation takes at most 100 jobs. Zero deliveries can mean that
+Each one-shot invocation takes at most 100 jobs. Zero deliveries can mean that
 other workers hold the remaining jobs or retries are waiting. The first
 failure goes to the back of the queue. After repeated failures, allow
 one second before polling again. A crashed worker's lease expires after
 60 seconds. Use one worker with SQLite.
 
-A PostgreSQL worker can write up to 16 snapshots per graph transaction.
-If the same group repeatedly fails, drain with `project_pending(ledger,
-graph, limit=1, project=...)` to isolate a bad row. For continuous polling,
-the [worker experiment](../eval/RESULTS-batch.md) also measures a short
-pause after an entire claim fails. The CLI runs once and exits.
+For continuous delivery, run the following command with an admin token.
+
+```sh
+uv run governed-memory project --project demo --watch
+```
+
+The worker rechecks project access before each claim of up to eight jobs.
+It prints one JSON line per nonempty claim. Stop it with Ctrl+C. With
+`--rebuild`, it requeues history once at startup. Start with Neo4j online
+so initialization can create the required indexes. The worker retries
+delivery after a graph outage. Restart the command after a startup or
+ledger connection failure.
+
+An empty poll waits 250 ms. When every delivery fails with a connection,
+timeout or transient Neo4j error, the worker waits a random 62.5–125 ms
+before trying again. The bounds double to a maximum of 250–500 ms.
+Successful delivery resets the delay. SQLite also waits 250 ms after an
+entire claim fails with a permanent error because it has no per-job deadline. Workers sleep after releasing SQL
+claims. See [retry measurements](../eval/RESULTS-retry.md).
 
 Graph initialization creates a uniqueness constraint on
 `GMProjection.uuid`. Keep one marker node per projected version, even after
