@@ -81,6 +81,9 @@ def parser():
         p.add_argument("--known-at")
         p.add_argument("--token-budget", type=int, default=2048)
         p.add_argument("--k", type=int, default=5)
+    p = commands.add_parser("reconcile", help="audit acknowledged graph projections")
+    p.add_argument("--project", required=True)
+    p.add_argument("--repair", action="store_true", help="queue drifted snapshots for projection")
     p = commands.add_parser("project", help="retry the durable projection queue")
     p.add_argument("--project", required=True)
     p.add_argument(
@@ -93,6 +96,29 @@ def parser():
 
 
 async def graph_operation(settings, ledger, args):
+    if args.command == "reconcile":
+        from neo4j import AsyncGraphDatabase
+
+        from governed_memory.embedding import embedding_profile
+        from governed_memory.reconcile import reconcile
+
+        if not settings.neo4j_uri:
+            raise ValueError("MEMORY_NEO4J_URI is required for reconciliation")
+        async with AsyncGraphDatabase.driver(
+            settings.neo4j_uri, auth=(settings.neo4j_user, settings.neo4j_password)
+        ) as driver:
+            report = await reconcile(
+                ledger,
+                settings.token,
+                args.project,
+                driver,
+                embedding_profile(settings.embedder()),
+                repair=args.repair,
+            )
+        output(report)
+        return int(
+            bool(report["conflict"] or report["skipped"] or (not args.repair and report["drift"]))
+        )
     graph = settings.graph()
     try:
         if args.command == "project":

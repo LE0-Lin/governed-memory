@@ -1020,29 +1020,32 @@ class Ledger:
                     text("projection_jobs.claim_id = :claim").bindparams(claim=claim),
                 )
             batch = jobs.order_by(priority, ProjectionJob.id).limit(limit).subquery()
-            rows = s.execute(
-                select(FactVersion, Candidate, Source, batch.c.generation)
-                .join(batch, batch.c.id == FactVersion.id)
-                .join(Candidate, Candidate.id == FactVersion.candidate_id)
-                .join(Source, Source.id == FactVersion.source_id)
-                .order_by(batch.c.priority, batch.c.id)
-            ).all()
-            source_map = approved_source_map(s, [c for _, c, _, _ in rows], instant(self.clock()))
-            dependency_map = dependencies.availability(
-                s, [c.id for _, c, _, _ in rows], instant(self.clock())
+            return self._projection_rows(s, batch)
+
+    def _projection_rows(self, s, batch):
+        rows = s.execute(
+            select(FactVersion, Candidate, Source, batch.c.generation)
+            .join(batch, batch.c.id == FactVersion.id)
+            .join(Candidate, Candidate.id == FactVersion.candidate_id)
+            .join(Source, Source.id == FactVersion.source_id)
+            .order_by(batch.c.priority, batch.c.id)
+        ).all()
+        source_map = approved_source_map(s, [c for _, c, _, _ in rows], instant(self.clock()))
+        dependency_map = dependencies.availability(
+            s, [c.id for _, c, _, _ in rows], instant(self.clock())
+        )
+        return [
+            (
+                make_evidence(
+                    v,
+                    c,
+                    source_map.get(c.id, []) if dependency_map[c.id] else [],
+                    fallback=source_reference(c, source),
+                ),
+                generation,
             )
-            return [
-                (
-                    make_evidence(
-                        v,
-                        c,
-                        source_map.get(c.id, []) if dependency_map[c.id] else [],
-                        fallback=source_reference(c, source),
-                    ),
-                    generation,
-                )
-                for v, c, source, generation in rows
-            ]
+            for v, c, source, generation in rows
+        ]
 
     def mark_projection(self, version_id: str, generation: int, error: str | None):
         with Session(self.engine) as s, s.begin():
